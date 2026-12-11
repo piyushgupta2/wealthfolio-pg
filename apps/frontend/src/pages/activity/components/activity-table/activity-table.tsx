@@ -230,7 +230,6 @@ export const ActivityTable = ({
             : parsedOption
               ? parsedOption.underlying
               : symbol;
-          const avatarSymbol = isCash ? "$CASH" : symbol;
           const normalizedSymbol = (parsedOption?.underlying ?? symbol).trim().toUpperCase();
           const shouldShowExchange =
             !isCash && !isOptionActivity && (symbolExchangeCountMap.get(normalizedSymbol) ?? 0) > 1;
@@ -253,10 +252,7 @@ export const ActivityTable = ({
           const content = (
             <div className="flex max-w-55 items-center gap-2">
               <TickerAvatar
-                symbol={avatarSymbol}
-                exchangeMic={row.original.exchangeMic}
-                instrumentType={row.original.instrumentType}
-
+                logoUrl={row.original.assetLogoUrl}
                 className="h-8 w-8 shrink-0"
               />
               <div className="flex min-w-0 flex-col">

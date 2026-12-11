@@ -46,7 +46,7 @@ Use `portfolios/main` as the fixed workspace root. IDs are opaque or determinist
 | `portfolios/main/accounts/{accountId}` | One document per account. Include name, currency, tracking mode, archive state, and cost-basis policy. Account metadata comes from this document, so renames require one update. |
 | `portfolios/main/activities/{activityId}` | One editable document per activity. Include `account_id`, `asset_id`, `occurred_at`, `created_at`, effective type, review status, economics, source IDs, and transfer group. Keep notes and raw metadata in unindexed fields. |
 | `portfolios/main/activityKeys/{keyHash}` | Deterministic uniqueness reservations for imported activities or retried writes. Create a reservation with its activity in the same transaction. |
-| `portfolios/main/assets/{assetId}` | Canonical instrument mapping, exchange, currency, asset classification, and user-maintained metadata. |
+| `portfolios/main/assets/{assetId}` | Canonical instrument mapping, exchange, currency, asset classification, user-maintained metadata, and optional `yahoo_quote` and `yahoo_logo_refresh_at` fields. |
 | `portfolios/main/priceOverrides/{overrideId}` | One manually entered price or FX rate per instrument or currency pair and date. Provider refreshes use a separate collection. |
 | `portfolios/main/observedSnapshots/{snapshotId}` | User-entered holdings and cash for an account on a date. Embed bounded position lists and split oversized snapshots into parts. Treat these as calculation inputs. |
 | `portfolios/main/projections/{versionId}` | Metadata for one complete calculation version, including source revision and timestamps. All payloads for the version live in its own subcollections. |
@@ -85,6 +85,19 @@ The existing dashboard loads holdings, current valuation, valuation history, and
 | Job status | One status document per request | Poll for active user-requested work. Pull stored quotes again after a quote refresh. Refresh the affected derived views after a rebuild. |
 
 Keep user-entered transaction data available immediately after commit. While a recalculation runs, expose the last complete derived data with a pending indicator and its publication time. Related dashboard responses use the same pinned version. If a requested version has been pruned, reload the dashboard snapshot and retry with the current version. Latest quotes and accounting results have separate timestamps. Historical returns use the published data. Page loads and price polls only read stored data. The explicit owner action is the browser path for requesting a refresh. Browser-to-API transfer and Firestore-to-Python transfer have separate billing paths.
+
+The Yahoo Finance market refresh also saves validated quote identity and logo fields
+(`logoUrl` and `companyLogoUrl`) on the existing Firestore instrument documents.
+Each run looks up at most four due symbols, rechecks successful lookups after 30 days,
+and retries missing results after one day while retaining any previously saved logo.
+The activity query reuses its existing instrument reads, and Holdings batch-reads one
+field per distinct equity or ETF. This adds four document reads per load for the
+four-symbol demo, and up to four writes for a run with four due instruments and no aliases.
+These writes are independent of accounting and do not trigger a portfolio rebuild.
+
+The frontend uses the URL in the Holdings or Activity response as the image source.
+The browser fetches it from Yahoo without sending a referrer or credentials and uses
+the same local SVG when a logo is missing, fails to load, or privacy mode is on.
 
 ## Assistant and external agent access
 

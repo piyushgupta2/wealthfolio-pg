@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import Field, StringConstraints, model_validator
 
+from .asset_logos import saved_logo_url
 from .holdings import ONE, PRECISION, ZERO, number, scalar
 from .ledger import LedgerError, digest, document_id
 from .market import MarketStore, months
@@ -108,6 +109,7 @@ class PortfolioPosition(ApiModel):
     asset_id: str
     symbol: str
     name: str | None = None
+    logo_url: str | None = None
     venue: str | None = None
     kind: str
     currency: str | None
@@ -296,8 +298,13 @@ def portfolio_holdings(request: Request, version: Token):
     accounts, holdings = overview_inputs(store, ref, ())
     with localcontext() as context:
         context.prec = PRECISION
-        return PortfolioPositions(version=ref.id, as_of=info["as_of"], base_currency=info["base_currency"],
-                                  items=aggregate_positions(accounts, holdings, info["base_currency"]))
+        items = aggregate_positions(accounts, holdings, info["base_currency"])
+    refs = {item.asset_id: store.assets.document(item.asset_id) for item in items
+            if item.kind in {"EQUITY", "ETF"}}
+    instruments = store._many(refs.values(), field_paths=["yahoo_quote"])
+    for item in items:
+        item.logo_url = saved_logo_url(instruments.get(refs.get(item.asset_id)) or {})
+    return PortfolioPositions(version=ref.id, as_of=info["as_of"], base_currency=info["base_currency"], items=items)
 
 
 def allocation_data(accounts, holdings, base, points, as_of):

@@ -320,6 +320,7 @@ function AccountLedger({ account }: { account: Account }) {
           accountCurrency: account.currency,
           assetId: row.assetId ?? "",
           assetSymbol: row.assetSymbol ?? "",
+          assetLogoUrl: row.assetLogoUrl,
           quantity: row.quantity,
           unitPrice: row.unitPrice,
           amount: row.amount,

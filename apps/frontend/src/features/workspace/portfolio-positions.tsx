@@ -66,7 +66,7 @@ function PositionIdentity({ row }: { row: PortfolioPosition }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
       <span aria-hidden="true" className="shrink-0">
-        <TickerAvatar symbol={row.symbol} exchangeMic={row.venue} instrumentType={row.kind} />
+        <TickerAvatar logoUrl={row.logoUrl} />
       </span>
       <div className="min-w-0">
         <p className="truncate font-semibold">{row.symbol}</p>

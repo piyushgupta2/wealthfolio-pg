@@ -160,6 +160,20 @@ def test_default_yahoo_refresh_publishes_quote_on_emulator(monkeypatch):
             "indicators": {"quote": [{"close": ["1234.50"]}]},
         }]}}
 
+    logo_url = "https://s.yimg.com/lg/logos/INE002A01018/light/abcdef.png"
+    calls = []
+
+    def download(url, **options):
+        calls.append(url)
+        body = json.dumps({"quoteResponse": {"result": [{
+            "symbol": "RELIANCE.NS", "exchange": "NSI", "currency": "INR", "companyLogoUrl": logo_url,
+        }]}})
+        return (
+            '<script data-sveltekit-fetched data-url="https://query1.finance.yahoo.com/v7/finance/quote?symbols=RELIANCE.NS">'
+            + json.dumps({"status": 200, "body": body}) + "</script>"
+        ).encode()
+
+    monkeypatch.setattr("wealthfolio_api.market_provider.download", download)
     monkeypatch.setattr("wealthfolio_api.market_provider.json_data", read)
     app = create_app(config=AccessConfig.from_env())
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
@@ -170,6 +184,11 @@ def test_default_yahoo_refresh_publishes_quote_on_emulator(monkeypatch):
         assert execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))["state"] == "complete"
         point = http.get(API + "/market-data/latest").json()["points"]["price:" + asset["id"]]
         assert (point["value"], point["source"]) == ("1234.5", "yahoo-finance")
+        stored = app.state.store.assets.document(asset["id"]).get().to_dict()
+        assert stored["yahoo_quote"]["companyLogoUrl"] == logo_url
+        assert http.post(API + "/market-data/sync", json={}, headers=HEADERS).status_code == 202
+        assert execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))["state"] == "complete"
+        assert calls == ["https://finance.yahoo.com/quote/RELIANCE.NS/"]
 
 
 def test_default_mfapi_refresh_and_backfill_on_emulator(monkeypatch):

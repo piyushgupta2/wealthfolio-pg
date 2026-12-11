@@ -108,6 +108,7 @@ class Activity(ApiModel):
     account_id: str
     asset_id: str | None = None
     asset_symbol: str | None = None
+    asset_logo_url: str | None = None
     activity_date: date
     occurred_at: datetime
     settlement_date: date | None = None

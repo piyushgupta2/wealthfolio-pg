@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -15,6 +16,7 @@ from zoneinfo import ZoneInfo
 from google.api_core.exceptions import GoogleAPIError
 from google.cloud import firestore
 
+from .asset_logos import refresh_yahoo_logos
 from .imports import local_store
 from .jobs import Job
 from .ledger import LedgerError, LedgerStore
@@ -68,7 +70,7 @@ def market_sources(store, market, job, token, *, force=False):
     settings = store._lookup(store.workspace) or {}
     base = settings.get("base_currency")
     accounts = list(store.accounts.select(["currency"]).limit(ASSET_LIMIT + 1).get(**READ_OPTIONS))
-    assets = list(store.assets.select(["symbol", "venue", "currency", "kind"])
+    assets = list(store.assets.select(["symbol", "venue", "currency", "kind", "yahoo_logo_refresh_at"])
                   .limit(ASSET_LIMIT + 1).get(**READ_OPTIONS))
     if len(accounts) > ASSET_LIMIT or len(assets) > ASSET_LIMIT:
         raise LedgerError(413, "The market job covers at most 200 accounts and 200 instruments.")
@@ -155,7 +157,7 @@ def market_sources(store, market, job, token, *, force=False):
             failures["frankfurter"] = len(fx_due) - len({point.key for point in points})
         except (OSError, ValueError, KeyError, TypeError):
             failures["frankfurter"] = len(fx_due)
-    return latest, historical, {key: count for key, count in failures.items() if count}
+    return latest, historical, {key: count for key, count in failures.items() if count}, assets
 
 
 def load_fixture(path):
@@ -211,6 +213,7 @@ def execute(store, args):
     if not token:
         return {"state": "already_running"}
     try:
+        logo_assets = []
         if args.fixture:
             latest, historical, failed = load_fixture(args.fixture)
         elif args.action == "backfill":
@@ -219,8 +222,15 @@ def execute(store, args):
         else:
             # A user may enqueue a refresh ahead of the scheduled window.
             state = job.ref.get(**READ_OPTIONS).to_dict() or {}
-            latest, historical, failed = market_sources(store, market, job, token, force=state.get("manual", False))
+            latest, historical, failed, logo_assets = market_sources(
+                store, market, job, token, force=state.get("manual", False),
+            )
         market.write(job, token, latest, historical)
+        if logo_assets and configured_equity_provider() == "yahoo-finance":
+            try:
+                refresh_yahoo_logos(logo_assets, job, token, datetime.now(UTC))
+            except GoogleAPIError:
+                logging.getLogger(__name__).warning("Could not persist Yahoo Finance logo metadata.")
         completed = len({point.key for point in [*latest, *historical]})
         job.finish(token, completed=completed, failed=sum(failed.values()), sources=failed)
         return job.status()

@@ -10,13 +10,14 @@ from zoneinfo import ZoneInfo
 from google.api_core.exceptions import AlreadyExists
 from google.cloud.firestore_v1.base_query import FieldFilter
 
+from .asset_logos import saved_logo_url
 from .holdings import final_cash
 from .ledger_models import Activity, ActivityInput, ImportReceipt, Instrument, InstrumentInput, LedgerPage
 from .store import PAGE_SIZE, READ_OPTIONS, WorkspaceStore, in_transaction
 
 UTC = timezone.utc
 INSTRUMENT_FIELDS = ("symbol", "kind", "currency", "venue")
-PAGE_FIELDS = sorted((set(Activity.model_fields) - {"id", "asset_symbol"})
+PAGE_FIELDS = sorted((set(Activity.model_fields) - {"id", "asset_symbol", "asset_logo_url"})
                      | {"effective_type", "created_at"})
 
 
@@ -69,12 +70,14 @@ def activity_record(data: ActivityInput, zone: str, now: datetime) -> dict:
     }
 
 
-def to_activity(id: str, fields: dict, writable: bool, symbol: str | None = None) -> Activity:
+def to_activity(id: str, fields: dict, writable: bool, instrument: dict | None = None) -> Activity:
+    instrument = instrument or {}
     public = {key: fields[key] for key in Activity.model_fields if key in fields}
     return Activity(**(public | {
         "id": id,
         "activity_type": fields["effective_type"],
-        "asset_symbol": symbol,
+        "asset_symbol": instrument.get("symbol"),
+        "asset_logo_url": saved_logo_url(instrument),
         "notes": (fields.get("notes") or "")[:400] or None,
         "editable": fields["editable"] and writable,
     }))
@@ -188,12 +191,12 @@ class LedgerStore(WorkspaceStore):
         rows = query.select(PAGE_FIELDS).limit(PAGE_SIZE + 1).get(**READ_OPTIONS)
         shown = rows[:PAGE_SIZE]
         assets = self._asset_refs(s.to_dict().get("asset_id") for s in shown)
-        instruments = self._many(assets.values(), field_paths=["symbol"])
+        instruments = self._many(assets.values(), field_paths=["symbol", "yahoo_quote"])
         items = []
         for row in shown:
             fields = row.to_dict()
             instrument = instruments.get(assets.get(fields.get("asset_id"))) or {}
-            items.append(to_activity(row.id, fields, not account["is_archived"], instrument.get("symbol")))
+            items.append(to_activity(row.id, fields, not account["is_archived"], instrument))
         token = None
         if len(rows) > PAGE_SIZE:
             last = shown[-1]
@@ -309,6 +312,6 @@ class LedgerStore(WorkspaceStore):
                 tx.update(ref, changes)
                 if changes.keys() - {"notes", "version", "updated_at", "is_user_modified"}:
                     self._advance_revision(tx)
-            return to_activity(id, current | changes, True, (instrument or {}).get("symbol"))
+            return to_activity(id, current | changes, True, instrument)
 
         return in_transaction(self.client, apply)

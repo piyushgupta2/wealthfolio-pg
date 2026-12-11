@@ -34,6 +34,7 @@ export interface PortfolioPosition {
   assetId: string;
   symbol: string;
   name: string | null;
+  logoUrl: string | null;
   venue: string | null;
   kind: string;
   currency: string | null;

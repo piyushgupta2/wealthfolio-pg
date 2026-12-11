@@ -277,6 +277,7 @@ export interface ActivityDetails {
   accountId: string;
   accountName: string;
   accountCurrency: string;
+  assetLogoUrl?: string | null;
   assetSymbol: string;
   assetName?: string;
   assetQuoteMode?: QuoteMode;

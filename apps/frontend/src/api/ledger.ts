@@ -58,6 +58,7 @@ export interface ActivityFacts {
 export interface Activity extends ActivityFacts {
   id: string;
   assetSymbol: string | null;
+  assetLogoUrl: string | null;
   occurredAt: string;
   status: string;
   needsReview: boolean;
