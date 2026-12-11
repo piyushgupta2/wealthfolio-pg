@@ -30,6 +30,22 @@ python -m uvicorn wealthfolio_api.main:create_app --factory --host 127.0.0.1 --p
 
 Open [http://127.0.0.1:8001](http://127.0.0.1:8001). To use Vite hot reload, set the backend's `WEALTHFOLIO_ORIGIN` to `http://127.0.0.1:5173`, run `pnpm dev`, and open [the Vite app](http://127.0.0.1:5173). Vite proxies the API to port 8001.
 
+## Market data provider
+
+The market refresh job defaults to Yahoo Finance for equities and ETFs on NSE, BSE,
+Nasdaq, NYSE, and NYSE Arca. Set `WEALTHFOLIO_EQUITY_PROVIDER=yahoo-finance` on the
+job to make the selection explicit. The default needs no API key. Keep the instrument's
+currency and venue accurate so the job can validate the matching Yahoo symbol.
+Frankfurter supplies reference FX.
+
+Yahoo's chart endpoint is unofficial and can throttle requests. The job defaults to
+eight equity requests per run and 400 per UTC day. Configure
+`WEALTHFOLIO_EQUITY_RUN_CREDITS` and `WEALTHFOLIO_EQUITY_DAILY_CREDITS` to change
+those budgets. Yahoo requests are capped at 20 per run, and a daily budget of zero
+disables them. To select the existing Twelve Data provider, set
+`WEALTHFOLIO_EQUITY_PROVIDER=twelve-data`, its key, and a positive daily budget.
+[Market job configuration](specs/003-quotes-fx/quickstart.md#future-cloud-run-configuration)
+
 ## Verify changes
 
 ```sh

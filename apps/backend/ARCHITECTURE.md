@@ -104,6 +104,12 @@ A separately installed MCP stdio process exposes read-only portfolio or data-hea
 
 A regular quote check updates the latest market view. Historical writes cover daily closes and explicit corrections. Use one expiring quote-refresh claim to coalesce scheduled and on-demand runs. An explicit request can bypass cache freshness when provider limits allow. If dispatch or execution fails, report the failure and keep the stored quotes available. Size provider calls separately from Firestore operations. A provider that requires one request per instrument could receive 9,400 calls in a 94-cycle day with 100 instruments. [Market refresh job](src/wealthfolio_api/market_job.py) · [Market cache](src/wealthfolio_api/market.py) · [Cloud Run job retries](https://docs.cloud.google.com/run/docs/jobs-retries)
 
+Yahoo Finance is the default equity and ETF provider on supported venues. The job
+uses the public chart endpoint without an API key, validates exchange and currency,
+and converts split-adjusted history to prices compatible with the ledger's dated
+share quantities. The existing quote cache, publication flow, and manual overrides
+still govern how values reach the browser. [Market provider settings](../../README.md#market-data-provider)
+
 ### Deployment options
 
 The same Python distribution runs the HTTP server or a batch command. If containerized, use one image and select the startup command per deployment. Starting configuration for a heavy job is **one task, 1 vCPU, 1 GiB**, subject to the first memory measurement.

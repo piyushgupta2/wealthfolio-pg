@@ -44,8 +44,12 @@ needs Firestore access. Set `WEALTHFOLIO_CLOUD_RUN_QUOTE_JOB` in the app to
 identities permission to run that job. Schedule the job's Cloud Run v2 `:run`
 endpoint. For an NSE-only deployment start with the three scheduler definitions
 in the [architecture](../../apps/backend/ARCHITECTURE.md#scheduled-compute).
-Enable the job only after verifying the provider entitlement, exchange calendar,
-and no-overage controls. Use the credential store for `WEALTHFOLIO_TWELVEDATA_KEY`
-and configure explicit `WEALTHFOLIO_EQUITY_DAILY_CREDITS`,
-`WEALTHFOLIO_EQUITY_RUN_CREDITS`, and `WEALTHFOLIO_MARKET_HOLIDAYS` values.
+Yahoo Finance is the default equity and ETF source. Set
+`WEALTHFOLIO_EQUITY_PROVIDER=yahoo-finance` on the job to pin the choice. It uses
+the public chart endpoint and needs no API key. Confirm coverage, exchange calendars
+and expected data delay before scheduling. The existing `WEALTHFOLIO_EQUITY_DAILY_CREDITS`
+and `WEALTHFOLIO_EQUITY_RUN_CREDITS` settings bound requests. To use Twelve Data
+instead, select `twelve-data`, store the key as `WEALTHFOLIO_TWELVEDATA_KEY`, and
+configure a positive daily entitlement. `WEALTHFOLIO_MARKET_HOLIDAYS` controls venue
+holidays. Emulator CLI runs continue to use synthetic fixtures.
 [Cloud Scheduler and Cloud Run Jobs](https://docs.cloud.google.com/run/docs/execute/jobs-on-schedule)

@@ -8,6 +8,7 @@ import sqlite3
 import sys
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
+from decimal import DecimalException
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -21,7 +22,9 @@ from .market import MAX_HISTORY_DAYS, MarketPoint, MarketStore, key_parts
 from .ledger_models import SYMBOL
 from .market_migration import import_overrides
 from .market_provider import (
-    VENUES, configured_key, equity_batch, equity_history, fx_quotes, nav_history, nav_quotes,
+    VENUES, configured_equity_provider, configured_key,
+    equity_batch, equity_history, fx_quotes,
+    nav_history, nav_quotes, yahoo_batch, yahoo_history,
 )
 from .models import SUPPORTED_CURRENCIES
 from .store import READ_OPTIONS, in_transaction
@@ -30,10 +33,11 @@ UTC = timezone.utc
 ASSET_LIMIT = 200
 
 
-def credit_budget(job, token, credits):
+def credit_budget(job, token, credits, *, provider):
     if not credits:
         return 0
-    cap = int(os.getenv("WEALTHFOLIO_EQUITY_DAILY_CREDITS", "0"))
+    default_cap = "400" if provider == "yahoo-finance" else "0"
+    cap = int(os.getenv("WEALTHFOLIO_EQUITY_DAILY_CREDITS", default_cap))
     day = datetime.now(UTC).date().isoformat()
 
     def apply(tx):
@@ -73,7 +77,8 @@ def market_sources(store, market, job, token, *, force=False):
     groups = market.cache_groups()
     current = market.visible_points(groups)
     finalized_days = {key: day for group in groups for key, day in group.get("finalized", {}).items()}
-    api_key = configured_key()
+    provider = configured_equity_provider()
+    api_key = configured_key() if provider == "twelve-data" else ""
     calls, navs = [], {}
     for row in assets:
         asset = row.to_dict()
@@ -106,7 +111,10 @@ def market_sources(store, market, job, token, *, force=False):
     equity_failed = len(grouped)
     # Reserve before contacting the provider. Failed requests can still consume credits.
     desired = max(0, min(len(grouped), int(os.getenv("WEALTHFOLIO_EQUITY_RUN_CREDITS", "8"))))
-    granted = credit_budget(job, token, desired) if api_key else 0
+    if provider == "yahoo-finance":
+        desired = min(desired, 20)
+    equity_enabled = provider == "yahoo-finance" or bool(api_key)
+    granted = credit_budget(job, token, desired, provider=provider) if equity_enabled else 0
     requests = {}
     aliases = {}
     roster = list(grouped.items())
@@ -118,13 +126,15 @@ def market_sources(store, market, job, token, *, force=False):
     for (_, _, day), items in requests.items():
         for offset in range(0, len(items), 20):
             batch = items[offset:offset + 20]
-            points, failures = equity_batch(api_key, batch, day)
+            points, failures = (
+                yahoo_batch(batch, day) if provider == "yahoo-finance" else equity_batch(api_key, batch, day)
+            )
             equity_failed -= len(batch) - failures
             expanded = [replace(point, key=key) for point in points for key in [point.key, *aliases[point.key]]]
             latest.extend(expanded)
             if day:
                 historical.extend(expanded)
-    failures = {"twelve-data": equity_failed}
+    failures = {provider: equity_failed}
     try:
         points = nav_quotes(navs)
         latest.extend(points)
@@ -179,9 +189,17 @@ def backfill(store, job, token, key, start, end):
         raise LedgerError(404, "The instrument does not exist.")
     if asset["kind"] == "MUTUAL_FUND" and asset["currency"] == "INR" and asset["symbol"].isdigit():
         return nav_history(key, asset, start, end)
-    api_key = configured_key()
-    if not api_key or asset.get("venue") not in VENUES or not credit_budget(job, token, 1):
+    provider = configured_equity_provider()
+    api_key = configured_key() if provider == "twelve-data" else ""
+    if (asset.get("venue") not in VENUES or asset["kind"] not in {"EQUITY", "ETF"}
+            or (provider == "twelve-data" and not api_key)
+            or not credit_budget(job, token, 1, provider=provider)):
         raise LedgerError(503, "Equity coverage or provider credits are unavailable.")
+    if provider == "yahoo-finance":
+        try:
+            return yahoo_history(key, asset, start, end)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, OverflowError, DecimalException):
+            raise LedgerError(503, "Yahoo Finance history is unavailable for this instrument.") from None
     return equity_history(key, asset, api_key, start, end)
 
 

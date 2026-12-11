@@ -108,3 +108,65 @@ def test_twelve_data_batch_isolates_an_unavailable_symbol(monkeypatch):
     points, failed = equity_batch("synthetic-key", instruments)
     assert [point.value for point in points] == ["185.5"]
     assert failed == 1
+
+
+def test_yahoo_history_restores_pre_split_close_and_checks_venue(monkeypatch):
+    from decimal import Decimal
+
+    from wealthfolio_api.market_provider import yahoo_history
+
+    before = int(datetime(2020, 8, 28, 13, 30, tzinfo=UTC).timestamp())
+    split = int(datetime(2020, 8, 31, 13, 30, tzinfo=UTC).timestamp())
+
+    def read(url, params, _headers):
+        assert url.endswith("/AAPL")
+        assert params["events"] == "splits"
+        assert params["period2"] > split
+        return {"chart": {"result": [{
+            "meta": {"symbol": "AAPL", "currency": "USD", "exchangeName": "NMS"},
+            "timestamp": [before, split],
+            "indicators": {"quote": [{"close": [Decimal("124.8075"), Decimal("129.04")]}]},
+            "events": {"splits": {"split": {"date": split, "numerator": 4, "denominator": 1}}},
+        }]}}
+
+    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", read)
+    asset = {"symbol": "AAPL", "venue": "XNAS", "currency": "USD"}
+    rows = yahoo_history("price:apple", asset, date(2020, 8, 28), date(2020, 8, 28))
+    assert [(point.day, point.value, point.source) for point in rows] == [
+        (date(2020, 8, 28), "499.23", "yahoo-finance"),
+    ]
+    with pytest.raises(ValueError, match="venue"):
+        yahoo_history("price:apple", asset | {"venue": "XNYS"}, date(2020, 8, 28), date(2020, 8, 28))
+
+
+def test_default_yahoo_refresh_publishes_quote_on_emulator(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-yahoo-" + uuid4().hex[:8])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", ORIGIN)
+    for name in ("WEALTHFOLIO_EQUITY_PROVIDER", "WEALTHFOLIO_TWELVEDATA_KEY",
+                 "WEALTHFOLIO_EQUITY_DAILY_CREDITS", "WEALTHFOLIO_EQUITY_RUN_CREDITS"):
+        monkeypatch.delenv(name, raising=False)
+    now = datetime.now(UTC)
+
+    def read(url, params, _headers):
+        assert url.endswith("/RELIANCE.NS")
+        meta = {"symbol": "RELIANCE.NS", "currency": "INR", "exchangeName": "NSI",
+                "regularMarketTime": int(now.timestamp()), "regularMarketPrice": "1234.50"}
+        day = params.get("period1", int(now.timestamp()))
+        return {"chart": {"result": [{
+            "meta": meta, "timestamp": [day],
+            "indicators": {"quote": [{"close": ["1234.50"]}]},
+        }]}}
+
+    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", read)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
+        asset = http.post(API + "/assets", headers=HEADERS, json={
+            "symbol": "RELIANCE", "currency": "INR", "kind": "EQUITY", "venue": "XNSE",
+        }).json()
+        assert http.post(API + "/market-data/sync", json={}, headers=HEADERS).status_code == 202
+        assert execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))["state"] == "complete"
+        point = http.get(API + "/market-data/latest").json()["points"]["price:" + asset["id"]]
+        assert (point["value"], point["source"]) == ("1234.5", "yahoo-finance")
