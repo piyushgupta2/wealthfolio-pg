@@ -1,0 +1,79 @@
+from datetime import datetime, timedelta, timezone
+import os
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from wealthfolio_api.auth import AccessConfig
+from wealthfolio_api.main import create_app
+from wealthfolio_api.portfolio import rebuild
+
+
+def test_linked_balance_sheet_publication_and_health_repair(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    origin = "http://127.0.0.1:8000"
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-balance-" + uuid4().hex[:7])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", origin)
+    today = datetime.now(timezone.utc).date()
+    initial = today - timedelta(days=91)
+    previous = today - timedelta(days=1)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=origin, client=("127.0.0.1", 51000)) as http:
+        def api(method, path, payload=None, status=200, params=None):
+            response = http.request(method, "/api/v1" + path, headers={"Origin": origin},
+                                    json=payload, params=params)
+            assert response.status_code == status, response.text
+            return response.json()
+
+        api("PUT", "/settings", {"baseCurrency": "USD", "timezone": "UTC"})
+        property_id, loan_id, account_id = [str(uuid4()) for _ in range(3)]
+        house = {"id": property_id, "name": "Home", "kind": "PROPERTY", "currency": "USD",
+                 "initial": {"day": initial.isoformat(), "value": "300000"}}
+        loan = {"id": loan_id, "name": "Loan", "kind": "LOAN", "currency": "EUR",
+                "linkedAssetId": property_id, "initial": {"day": previous.isoformat(), "value": "100000"}}
+        api("POST", "/balance-sheet", loan, 422)
+        for item in (house, loan):
+            assert api("POST", "/balance-sheet", item, 201)["version"] == 1
+
+        api("POST", "/accounts", {"id": account_id, "name": "Cash", "accountType": "CASH",
+                                 "currency": "USD", "trackingMode": "NOT_SET"}, 201)
+        issues = {row["code"]: row for row in api("GET", "/health")}
+        assert issues["tracking_mode"]["subject"] == "Cash"
+        assert issues["stale_balance"]["repairPath"] == f"/balance-sheet?item={property_id}"
+
+        update = {"day": today.isoformat(), "value": "350000", "version": 1}
+        for _ in range(2):
+            assert api("PUT", f"/balance-sheet/{property_id}/valuation", update)["version"] == 2
+        api("PUT", f"/balance-sheet/{property_id}/valuation", update | {"value": "1"}, 409)
+        api("PUT", f"/accounts/{account_id}", {"name": "Cash", "accountType": "CASH",
+                                             "currency": "USD", "trackingMode": "TRANSACTIONS"})
+        api("POST", "/activities", {"operationId": str(uuid4()), "accountId": account_id,
+                                   "activityDate": previous.isoformat(), "activityType": "DEPOSIT",
+                                   "amount": "10000", "currency": "USD"}, 201)
+        store = app.state.store
+        version = rebuild(store, today)["version"]
+        assert [row["code"] for row in api("GET", "/health")] == ["missing_fx"]
+        params = {"version": version, "start": previous.isoformat(), "end": today.isoformat()}
+        missing = api("GET", "/dashboard/performance", params=params)
+        assert missing["closingValue"] == "10000" and missing["netWorthClose"] is None
+
+        assert http.put("/api/v1/market-data/override", headers={"Origin": origin}, json={
+            "key": "fx:EUR-USD", "day": previous.isoformat(), "value": "1.2",
+        }).status_code == 204
+        pending = api("GET", "/health/report")
+        assert pending == {"issues": [], "publicationChecksPending": True}
+        latest = rebuild(store, today)["version"]
+        assert api("GET", "/health/report") == {"issues": [], "publicationChecksPending": False}
+        assert api("GET", "/health") == []
+        assert api("GET", "/dashboard/performance", params=params)["netWorthClose"] is None
+        whole = api("GET", "/dashboard/performance", params=params | {"version": latest})
+        assert whole["closingValue"] == "10000"
+        assert whole["netWorthClose"] == "240000"
+        assert [point["netWorth"] for point in whole["series"]] == ["190000", "240000"]
+        scoped = api("GET", "/dashboard/performance", params=params | {"version": latest, "accountId": account_id})
+        assert scoped["netWorthClose"] == "10000"
+        overview = api("GET", "/dashboard/overview", params={"version": latest})
+        assert overview["standaloneValue"] == "230000" and overview["indicativeValue"] == "10000"

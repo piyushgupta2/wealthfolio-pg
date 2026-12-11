@@ -1,0 +1,199 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "effective_type",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "occurred_at",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "subtype",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "occurred_at",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "occurred_at",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "created_at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "account_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "effective_type",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "occurred_at",
+          "order": "DESCENDING"
+        },
+        {
+          "fieldPath": "created_at",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "priceOverrides",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "key",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "day",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "priceOverrides",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "key",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "day",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "activities",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "occurred_at",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "created_at",
+          "order": "ASCENDING"
+        }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "activities",
+      "fieldPath": "notes",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "activities",
+      "fieldPath": "legacy",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "assets",
+      "fieldPath": "legacy",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "activityKeys",
+      "fieldPath": "fingerprint",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "marketCache",
+      "fieldPath": "entries",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "marketCache",
+      "fieldPath": "manual",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "months",
+      "fieldPath": "days",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "marketCache",
+      "fieldPath": "finalized",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "valuationMonths",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "holdings",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "lots",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "disposals",
+      "fieldPath": "rows",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "balanceSheet",
+      "fieldPath": "valuations",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "balanceMonths",
+      "fieldPath": "values",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "benchmarkMonths",
+      "fieldPath": "rows",
+      "indexes": []
+    }
+  ]
+}

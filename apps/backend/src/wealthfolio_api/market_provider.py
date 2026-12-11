@@ -1,0 +1,192 @@
+"""Bounded adapters for market data. Called only by the refresh command."""
+
+import json
+import os
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+from .market import MarketPoint, market_value
+
+UTC = timezone.utc
+TWELVE = "https://api.twelvedata.com"
+FRANKFURTER = "https://api.frankfurter.dev/v2/rates"
+AMFI = "https://portal.amfiindia.com/spages/NAVAll.txt"
+VENUES = {
+    "XNSE": ("Asia/Kolkata", time(9, 15), time(15, 30)),
+    "XBOM": ("Asia/Kolkata", time(9, 15), time(15, 30)),
+    "XNAS": ("America/New_York", time(9, 30), time(16)),
+    "XNYS": ("America/New_York", time(9, 30), time(16)),
+    "ARCX": ("America/New_York", time(9, 30), time(16)),
+}
+
+
+def quote_poll_seconds(now):
+    for zone, opened, closed in VENUES.values():
+        local = now.astimezone(ZoneInfo(zone))
+        if local.weekday() < 5 and opened <= local.time() < closed:
+            return 300
+    return 3600
+
+
+def download(url, params=None, headers=None, limit=2_000_000):
+    if params:
+        url += "?" + urlencode(params)
+    request = Request(url)
+    for name, value in (headers or {}).items():
+        request.add_unredirected_header(name, value)
+    with urlopen(request, timeout=8) as response:
+        data = response.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Market provider response exceeded the size limit.")
+    return data
+
+
+def json_data(url, params, headers=None):
+    return json.loads(download(url, params, headers), parse_float=Decimal)
+
+
+def twelve(resource, api_key, asset, params=None):
+    query = {"symbol": asset["symbol"], "mic_code": asset["venue"], **(params or {})}
+    payload = json_data(TWELVE + "/" + resource, query, {"Authorization": "apikey " + api_key})
+    if not isinstance(payload, dict) or payload.get("status") == "error":
+        raise ValueError("The equity provider rejected the request.")
+    return payload
+
+
+def equity_quote(key, asset, api_key):
+    return parse_equity_quote(key, asset, twelve("quote", api_key, asset))
+
+
+def parse_equity_quote(key, asset, payload):
+    if payload.get("mic_code") != asset["venue"] or payload.get("currency") != asset["currency"]:
+        raise ValueError("Equity venue or currency differs from the local instrument.")
+    zone, _, _ = VENUES[asset["venue"]]
+    observed = datetime.fromtimestamp(int(payload.get("last_quote_at") or payload["timestamp"]), UTC)
+    day = observed.astimezone(ZoneInfo(zone)).date()
+    return MarketPoint(key, market_value(str(payload["close"])), day, observed, "twelve-data")
+
+
+def equity_history(key, asset, api_key, start, end):
+    payload = twelve("time_series", api_key, asset, {
+        "interval": "1day", "start_date": start, "end_date": end, "adjust": "none", "outputsize": 370,
+    })
+    return parse_equity_history(key, asset, payload, start, end)
+
+
+def parse_equity_history(key, asset, payload, start, end):
+    if payload["meta"].get("mic_code") != asset["venue"] or payload["meta"].get("currency") != asset["currency"]:
+        raise ValueError("Equity venue or currency differs from the local instrument.")
+    zone, _, close = VENUES[asset["venue"]]
+    rows = []
+    for value in payload["values"]:
+        day = date.fromisoformat(value["datetime"])
+        if start <= day <= end:
+            observed = datetime.combine(day, close, ZoneInfo(zone)).astimezone(UTC)
+            rows.append(MarketPoint(key, market_value(str(value["close"])), day, observed, "twelve-data"))
+    return rows
+
+
+def fx_quotes(base, currencies, start=None, end=None):
+    if not currencies:
+        return []
+    params = {"base": base, "quotes": ",".join(sorted(currencies))}
+    if start is not None:
+        params.update({"from": start, "to": end})
+    rows = json_data(FRANKFURTER, params)
+    if not isinstance(rows, list):
+        raise ValueError("FX provider returned invalid data.")
+    points = []
+    for row in rows:
+        if row["base"] != base or row["quote"] not in currencies:
+            continue
+        day = date.fromisoformat(row["date"])
+        if start and not start <= day <= end:
+            continue
+        # Frankfurter publishes a rate date without an observation timestamp.
+        observed = datetime.combine(day, time.min, UTC)
+        point = market_value(str(row["rate"]))
+        points.append(MarketPoint(f"fx:{base}-{row['quote']}", point, day, observed, "frankfurter"))
+    return points
+
+
+def nav_quotes(targets):
+    if not targets:
+        return []
+    code_to_keys = {}
+    for key, asset in targets.items():
+        code_to_keys.setdefault(asset["symbol"], []).append(key)
+    points = []
+    for row in download(AMFI, limit=7_000_000).decode("utf-8-sig").splitlines():
+        columns = row.split(";")
+        if len(columns) < 6 or columns[0] not in code_to_keys:
+            continue
+        try:
+            day = datetime.strptime(columns[5].strip(), "%d-%b-%Y").date()
+            price = market_value(columns[4].strip())
+        except ValueError:
+            continue
+        observed = datetime.combine(day, time.min, ZoneInfo("Asia/Kolkata")).astimezone(UTC)
+        for key in code_to_keys[columns[0]]:
+            points.append(MarketPoint(key, price, day, observed, "amfi"))
+    return points
+
+
+def configured_key():
+    return os.getenv("WEALTHFOLIO_TWELVEDATA_KEY", "")
+
+
+def nav_history(key, asset, start, end):
+    rows = json_data("https://www.amfiindia.com/api/nav-history", {
+        "query_type": "historical_period", "sd_id": asset["symbol"],
+        "from_date": start, "to_date": end,
+    })
+    if rows.get("message") == "No records to display":
+        return []
+    if rows.get("error") or not rows.get("data"):
+        raise ValueError("The NAV provider rejected the history request.")
+    points = []
+    for group in rows["data"]["nav_groups"]:
+        for row in group["historical_records"]:
+            day = date.fromisoformat(row["date"])
+            if start <= day <= end and row["nav"] is not None:
+                observed = datetime.combine(day, time.min, ZoneInfo("Asia/Kolkata")).astimezone(UTC)
+                points.append(MarketPoint(key, market_value(str(row["nav"])), day, observed, "amfi"))
+    return points
+
+
+def equity_batch(api_key, requests, day=None):
+    asset = requests[0][1]
+    if len(requests) == 1:
+        key = requests[0][0]
+        try:
+            if day:
+                points = equity_history(key, asset, api_key, day, day)
+                return points, int(not points)
+            return [equity_quote(key, asset, api_key)], 0
+        except (OSError, ValueError, KeyError, TypeError):
+            return [], 1
+
+    params = {"interval": "1day", "start_date": day, "end_date": day,
+              "adjust": "none", "outputsize": 5} if day else {}
+    symbols = ",".join(item["symbol"] for _, item in requests)
+    try:
+        results = twelve("time_series" if day else "quote", api_key, asset | {"symbol": symbols}, params)
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], len(requests)
+
+    points, failed = [], 0
+    for key, item in requests:
+        try:
+            row = results[item["symbol"]]
+            if day:
+                group = parse_equity_history(key, item, row, day, day)
+                points.extend(group)
+                failed += not bool(group)
+            else:
+                points.append(parse_equity_quote(key, item, row))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            failed += 1
+    return points, failed
