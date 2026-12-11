@@ -36,6 +36,9 @@ The market refresh job defaults to Yahoo Finance for equities and ETFs on NSE, B
 Nasdaq, NYSE, and NYSE Arca. Set `WEALTHFOLIO_EQUITY_PROVIDER=yahoo-finance` on the
 job to make the selection explicit. The default needs no API key. Keep the instrument's
 currency and venue accurate so the job can validate the matching Yahoo symbol.
+[MFAPI.in](https://www.mfapi.in/docs/) supplies latest and historical NAVs for
+INR mutual funds identified by their numeric AMFI scheme code. It needs no API key.
+Set `WEALTHFOLIO_NAV_PROVIDER=amfi` on the job to select the previous NAV provider.
 Frankfurter supplies reference FX.
 
 Yahoo's chart endpoint is unofficial and can throttle requests. The job defaults to

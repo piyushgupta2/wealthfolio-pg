@@ -22,7 +22,7 @@ from .market import MAX_HISTORY_DAYS, MarketPoint, MarketStore, key_parts
 from .ledger_models import SYMBOL
 from .market_migration import import_overrides
 from .market_provider import (
-    VENUES, configured_equity_provider, configured_key,
+    VENUES, configured_equity_provider, configured_key, configured_nav_provider,
     equity_batch, equity_history, fx_quotes,
     nav_history, nav_quotes, yahoo_batch, yahoo_history,
 )
@@ -135,13 +135,14 @@ def market_sources(store, market, job, token, *, force=False):
             if day:
                 historical.extend(expanded)
     failures = {provider: equity_failed}
+    nav_provider = configured_nav_provider()
     try:
-        points = nav_quotes(navs)
+        points = nav_quotes(navs, provider=nav_provider)
         latest.extend(points)
         historical.extend(points)
-        failures["amfi"] = len(navs) - len({point.key for point in points})
+        failures[nav_provider] = len(navs) - len({point.key for point in points})
     except (OSError, ValueError, KeyError, TypeError):
-        failures["amfi"] = len(navs)
+        failures[nav_provider] = len(navs)
     fx_due = {
         currency for currency in currencies
         if force or now.weekday() < 5 and current.get(f"fx:{base}-{currency}", {}).get("day", "") < now.date().isoformat()
@@ -188,7 +189,7 @@ def backfill(store, job, token, key, start, end):
     if not asset:
         raise LedgerError(404, "The instrument does not exist.")
     if asset["kind"] == "MUTUAL_FUND" and asset["currency"] == "INR" and asset["symbol"].isdigit():
-        return nav_history(key, asset, start, end)
+        return nav_history(key, asset, start, end, provider=configured_nav_provider())
     provider = configured_equity_provider()
     api_key = configured_key() if provider == "twelve-data" else ""
     if (asset.get("venue") not in VENUES or asset["kind"] not in {"EQUITY", "ETF"}

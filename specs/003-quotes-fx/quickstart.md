@@ -52,4 +52,7 @@ and `WEALTHFOLIO_EQUITY_RUN_CREDITS` settings bound requests. To use Twelve Data
 instead, select `twelve-data`, store the key as `WEALTHFOLIO_TWELVEDATA_KEY`, and
 configure a positive daily entitlement. `WEALTHFOLIO_MARKET_HOLIDAYS` controls venue
 holidays. Emulator CLI runs continue to use synthetic fixtures.
+MFAPI.in is the default NAV source for numeric INR mutual fund scheme codes.
+Set `WEALTHFOLIO_NAV_PROVIDER=amfi` to use AMFI instead.
+[MFAPI documentation](https://www.mfapi.in/docs/) ·
 [Cloud Scheduler and Cloud Run Jobs](https://docs.cloud.google.com/run/docs/execute/jobs-on-schedule)

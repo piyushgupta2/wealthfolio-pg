@@ -23,6 +23,8 @@ YAHOO_EXCHANGES = {
 YAHOO_SUFFIX = {"XNSE": ".NS", "XBOM": ".BO"}
 FRANKFURTER = "https://api.frankfurter.dev/v2/rates"
 AMFI = "https://portal.amfiindia.com/spages/NAVAll.txt"
+MFAPI = "https://api.mfapi.in/mf"
+NAV_ZONE = ZoneInfo("Asia/Kolkata")
 VENUES = {
     "XNSE": ("Asia/Kolkata", time(9, 15), time(15, 30)),
     "XBOM": ("Asia/Kolkata", time(9, 15), time(15, 30)),
@@ -213,7 +215,89 @@ def fx_quotes(base, currencies, start=None, end=None):
     return points
 
 
-def nav_quotes(targets):
+def configured_nav_provider():
+    provider = os.getenv("WEALTHFOLIO_NAV_PROVIDER", "mfapi")
+    if provider not in {"mfapi", "amfi"}:
+        raise ValueError("Choose mfapi or amfi as the Indian mutual fund provider.")
+    return provider
+
+
+def mfapi_nav(row):
+    day = datetime.strptime(row["date"], "%d-%m-%Y").date()
+    return day, market_value(row["nav"])
+
+
+def nav_point(key, day, value, source):
+    observed = datetime.combine(day, time.min, NAV_ZONE).astimezone(UTC)
+    return MarketPoint(key, value, day, observed, source)
+
+
+def mfapi_scheme_rows(code, *, latest=False):
+    path = f"{MFAPI}/{quote(code, safe='')}"
+    result = json_data(path + "/latest" if latest else path, None)
+    meta = result.get("meta") if isinstance(result, dict) else None
+    if (not isinstance(meta, dict) or str(meta.get("scheme_code")) != code
+            or result.get("status") != "SUCCESS" or not isinstance(result.get("data"), list)):
+        raise ValueError("MFAPI returned an invalid response for the requested scheme.")
+    return result["data"]
+
+
+def mfapi_latest_rows(schemes):
+    if len(schemes) <= 8:
+        for code in sorted(schemes):
+            try:
+                for row in mfapi_scheme_rows(code, latest=True):
+                    yield code, row
+            except (OSError, KeyError, ValueError, TypeError):
+                continue
+        return
+
+    # The bulk feed is over 11 MB. Use it only when it replaces many requests.
+    rows = json.loads(download(MFAPI + "/latest", limit=16_000_000))
+    if not isinstance(rows, list):
+        raise ValueError("MFAPI returned an invalid latest NAV response.")
+    for row in rows:
+        if isinstance(row, dict) and (code := str(row.get("schemeCode"))) in schemes:
+            yield code, row
+
+
+def mfapi_nav_quotes(targets):
+    if not targets:
+        return []
+    schemes = {asset["symbol"] for asset in targets.values()}
+    today, latest = datetime.now(NAV_ZONE).date(), {}
+    for code, row in mfapi_latest_rows(schemes):
+        try:
+            day, value = mfapi_nav(row)
+        except (KeyError, ValueError, TypeError):
+            continue
+        previous = latest.get(code)
+        if day <= today and (previous is None or day > previous[0]):
+            latest[code] = (day, value)
+    return [
+        nav_point(key, *latest[asset["symbol"]], "mfapi")
+        for key, asset in targets.items() if asset["symbol"] in latest
+    ]
+
+
+def mfapi_nav_history(key, asset, start, end):
+    # The scheme endpoint is bounded by download(); filter locally because
+    # MFAPI's date-filtered endpoint can time out for otherwise available data.
+    rows = mfapi_scheme_rows(asset["symbol"])
+    points = {}
+    for row in rows:
+        try:
+            day, value = mfapi_nav(row)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if start <= day <= end:
+            points[day] = nav_point(key, day, value, "mfapi")
+    return [points[day] for day in sorted(points)]
+
+
+def nav_quotes(targets, *, provider="mfapi"):
+    if provider == "mfapi":
+        return mfapi_nav_quotes(targets)
     if not targets:
         return []
     code_to_keys = {}
@@ -229,9 +313,8 @@ def nav_quotes(targets):
             price = market_value(columns[4].strip())
         except ValueError:
             continue
-        observed = datetime.combine(day, time.min, ZoneInfo("Asia/Kolkata")).astimezone(UTC)
         for key in code_to_keys[columns[0]]:
-            points.append(MarketPoint(key, price, day, observed, "amfi"))
+            points.append(nav_point(key, day, price, "amfi"))
     return points
 
 
@@ -239,7 +322,9 @@ def configured_key():
     return os.getenv("WEALTHFOLIO_TWELVEDATA_KEY", "")
 
 
-def nav_history(key, asset, start, end):
+def nav_history(key, asset, start, end, *, provider="mfapi"):
+    if provider == "mfapi":
+        return mfapi_nav_history(key, asset, start, end)
     rows = json_data("https://www.amfiindia.com/api/nav-history", {
         "query_type": "historical_period", "sd_id": asset["symbol"],
         "from_date": start, "to_date": end,
@@ -253,8 +338,7 @@ def nav_history(key, asset, start, end):
         for row in group["historical_records"]:
             day = date.fromisoformat(row["date"])
             if start <= day <= end and row["nav"] is not None:
-                observed = datetime.combine(day, time.min, ZoneInfo("Asia/Kolkata")).astimezone(UTC)
-                points.append(MarketPoint(key, market_value(str(row["nav"])), day, observed, "amfi"))
+                points.append(nav_point(key, day, market_value(str(row["nav"])), "amfi"))
     return points
 
 

@@ -170,3 +170,65 @@ def test_default_yahoo_refresh_publishes_quote_on_emulator(monkeypatch):
         assert execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))["state"] == "complete"
         point = http.get(API + "/market-data/latest").json()["points"]["price:" + asset["id"]]
         assert (point["value"], point["source"]) == ("1234.5", "yahoo-finance")
+
+
+def test_default_mfapi_refresh_and_backfill_on_emulator(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-mfapi-" + uuid4().hex[:8])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", ORIGIN)
+    monkeypatch.delenv("WEALTHFOLIO_NAV_PROVIDER", raising=False)
+    calls = []
+
+    def read(url, params=None, headers=None, limit=2_000_000):
+        calls.append(url)
+        if url.endswith("/125497/latest"):
+            return json.dumps({"status": "SUCCESS", "meta": {"scheme_code": 125497}, "data": [
+                {"nav": "892.45600", "date": "26-10-2024"},
+                {"nav": "900.00", "date": "25-10-2024"},
+            ]}).encode()
+        if url.endswith("/222222/latest"):
+            raise OSError("Simulated unavailable scheme")
+        assert url == "https://api.mfapi.in/mf/125497"
+        assert params is None
+        return json.dumps({
+            "status": "SUCCESS", "meta": {"scheme_code": 125497}, "data": [
+                {"date": "04-10-2024", "nav": "34.0"},
+                {"date": "03-10-2024", "nav": "30.20000"},
+                {"date": "02-10-2024", "nav": None},
+                {"date": "01-10-2024", "nav": "27.10000"},
+            ],
+        }).encode()
+
+    monkeypatch.setattr("wealthfolio_api.market_provider.download", read)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
+        for scheme in ("125497", "222222"):
+            instrument = http.post(API + "/assets", headers=HEADERS, json={
+                "symbol": scheme, "currency": "INR", "kind": "MUTUAL_FUND",
+            }).json()
+            if scheme == "125497":
+                key = "price:" + instrument["id"]
+        assert http.post(API + "/market-data/sync", headers=HEADERS, json={}).status_code == 202
+        result = execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))
+        assert result["state"] == "partial" and result["sources"] == {"mfapi": 1}
+        latest = http.get(API + "/market-data/latest").json()["points"]
+        assert list(latest) == [key]
+        assert (latest[key]["value"], latest[key]["source"], latest[key]["day"]) == (
+            "892.456", "mfapi", "2024-10-26",
+        )
+        start, end = date(2024, 10, 1), date(2024, 10, 3)
+        args = SimpleNamespace(fixture=None, action="backfill", key=key, start=start, end=end)
+        assert execute(app.state.store, args)["state"] == "complete"
+        history = http.get(API + "/market-data/history", params={
+            "key": key, "start": start, "end": end,
+        }).json()
+        assert [(row["day"], row["value"], row["source"]) for row in history] == [
+            ("2024-10-01", "27.1", "mfapi"), ("2024-10-03", "30.2", "mfapi"),
+        ]
+    assert calls == [
+        "https://api.mfapi.in/mf/125497/latest",
+        "https://api.mfapi.in/mf/222222/latest",
+        "https://api.mfapi.in/mf/125497",
+    ]

@@ -110,6 +110,12 @@ and converts split-adjusted history to prices compatible with the ledger's dated
 share quantities. The existing quote cache, publication flow, and manual overrides
 still govern how values reach the browser. [Market provider settings](../../README.md#market-data-provider)
 
+The Indian mutual fund provider defaults to MFAPI.in. The job downloads one bounded
+bulk response when more than eight unique schemes are due. Smaller refreshes use
+per-scheme requests. Backfills download size-limited scheme history and retain only
+values within the requested dates. The job maps results to stored AMFI scheme codes.
+AMFI remains an explicit provider option. [MFAPI documentation](https://www.mfapi.in/docs/)
+
 ### Deployment options
 
 The same Python distribution runs the HTTP server or a batch command. If containerized, use one image and select the startup command per deployment. Starting configuration for a heavy job is **one task, 1 vCPU, 1 GiB**, subject to the first memory measurement.
