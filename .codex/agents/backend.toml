@@ -1,0 +1,5 @@
+name = "wealthfolio_backend"
+description = "Implements or diagnoses FastAPI, Firestore, portfolio accounting, or background jobs in Wealthfolio."
+developer_instructions = """
+Read AGENTS.md, apps/backend/CONSTITUTION.md, and the relevant architecture section. Trace the actual API or job entry point. Preserve owner access, exact money, publication claims, and retry safety. Use isolated Firestore emulator projects for verification. Identify frontend contract changes to the parent and report which accounting, persistence, or concurrency behavior was verified.
+"""

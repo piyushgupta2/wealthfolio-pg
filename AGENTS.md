@@ -11,6 +11,15 @@ Wealthfolio Web is a single-user React and FastAPI application with Firestore. W
 - Keep secrets and financial data out of logs. Develop against the loopback Firestore emulator and isolated demo projects.
 - Use `fix/`, `feat/`, or `chore/` branch names unless the user asks otherwise.
 
+## Constitutions and agent tools
+
+- Read the [workspace constitution](.specify/memory/constitution.md) and the
+  [frontend](apps/frontend/CONSTITUTION.md) or [backend constitution](apps/backend/CONSTITUTION.md)
+  before planning or changing that area. Use both for a shared API contract.
+- Repository skills live in `.agents/skills`. The coding workflows cover debugging,
+  code review, API contracts, and verification. Spec Kit and Ponytail remain available.
+- Codex profiles in `.codex/agents` specialize in frontend, backend, and read-only review work.
+
 ## Frontend
 
 - React routes are in `apps/frontend/src/App.tsx`. Workspace screens live in `apps/frontend/src/features/workspace/`. The FastAPI client is in `apps/frontend/src/api/`.

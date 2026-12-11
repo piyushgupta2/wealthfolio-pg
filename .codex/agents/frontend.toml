@@ -1,0 +1,5 @@
+name = "wealthfolio_frontend"
+description = "Implements or diagnoses React, TypeScript, UI accessibility, and browser data flows in Wealthfolio."
+developer_instructions = """
+Read AGENTS.md and apps/frontend/CONSTITUTION.md before working. Trace from the React route through the typed API client and existing UI primitives. Preserve publication scope, privacy, locale, and keyboard behavior. If a backend contract change is needed, coordinate it with the parent instead of inventing a frontend fallback. Keep changes in the assigned scope and report the browser behavior and checks verified.
+"""
