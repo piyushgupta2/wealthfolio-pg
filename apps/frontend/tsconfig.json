@@ -1,21 +1,16 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["@tauri-apps/api", "vitest/globals", "node"],
+    "types": ["node", "vitest/globals"],
     "noEmit": true,
     "composite": false,
     "paths": {
       "@/*": ["./src/*"],
-      "@wealthfolio/addon-sdk": ["../../packages/addon-sdk/src"],
+      "@/adapters": ["./src/adapters/index"],
       "@wealthfolio/ui": ["../../packages/ui/src"],
-      "@wealthfolio/ui/*": ["../../packages/ui/src/*"],
-      "#platform": ["./src/adapters/tauri/core"]
+      "@wealthfolio/ui/*": ["../../packages/ui/src/*"]
     }
   },
-  "include": ["src"],
-  "references": [
-    { "path": "./tsconfig.node.json" },
-    { "path": "../../packages/ui" },
-    { "path": "../../packages/addon-sdk" }
-  ]
+  "include": ["src/main.tsx", "src/vite-env.d.ts"],
+  "references": [{ "path": "../../packages/ui" }]
 }

@@ -1,28 +1,18 @@
 import { StartupScreen } from "@/components/startup-screen";
-import { useProfile } from "@/features/profiles/profile-context";
 import { Button } from "@wealthfolio/ui";
 import { useTranslation } from "react-i18next";
-import { isTauri, logger } from "@/adapters";
-import { setAddonLocalizationSnapshot } from "@/addons/iframe/addon-sandbox-localization";
 import { createContext, ReactNode, useContext, useEffect, useState } from "react";
 
-import { getPlatform } from "@/hooks/use-platform";
 import { useSettings } from "@/hooks/use-settings";
 import { useSettingsMutation } from "@/hooks/use-settings-mutation";
-import { setLanguageDirection, useDocumentDirection } from "@/i18n/direction";
+import { setLanguageDirection } from "@/i18n/direction";
 import i18n, { LANGUAGE_STORAGE_KEY } from "@/i18n/i18n";
 import { DEFAULT_LOCALE } from "@/i18n/locales";
 import { Settings, SettingsContextType } from "@/lib/types";
 import { isGainColors, resolveGainColors } from "@/themes/gain-colors";
-import {
-  isTextSize,
-  measureDynamicTypeScale,
-  resolveTextSize,
-  setSystemTextScale,
-  TEXT_SIZE_STORAGE_KEY,
-} from "@/themes/text-size";
+import { isTextSize, resolveTextSize, TEXT_SIZE_STORAGE_KEY } from "@/themes/text-size";
 import { isThemeId, resolveThemeId } from "@/themes/themes";
-import { FormattingProvider, resolveFormattingLocale } from "@wealthfolio/ui";
+import { FormattingProvider } from "@wealthfolio/ui";
 
 interface ExtendedSettingsContextType extends SettingsContextType {
   updateSettings: (
@@ -54,7 +44,6 @@ const SettingsContext = createContext<ExtendedSettingsContextType | undefined>(u
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const { data, error, isLoading, isError, refetch } = useSettings();
-  const profile = useProfile();
   const { t } = useTranslation("common", { useSuspense: false });
   const [appearanceReady, setAppearanceReady] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string>();
@@ -135,7 +124,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return () => {
       try {
         appearanceGeneration += 1;
-        themeGeneration += 1;
         followingSystemTheme = false;
         cleanupSystemThemeListeners();
       } catch {
@@ -146,17 +134,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   // Until a size is picked, a text size changed in iOS Settings applies when the
   // app comes back to the foreground.
-  const followsSystemTextSize = settings !== null && settings.textSize === undefined;
-  useEffect(() => {
-    if (!followsSystemTextSize) return;
-    const onVisible = () => {
-      if (document.visibilityState !== "visible") return;
-      void refreshIosTextScale().then(() => applyTextSize(undefined));
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [followsSystemTextSize]);
-
   const contextValue: ExtendedSettingsContextType = {
     settings,
     isLoading,
@@ -171,26 +148,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   };
   const formattingRegion = settings ? settings.formattingRegion : "system";
   const uiLocale = settings ? settings.language : DEFAULT_LOCALE;
-  const resolvedFormattingLocale = resolveFormattingLocale(formattingRegion);
   const formattingTimezone = settings?.timezone || undefined;
-  const currencyFormattingRegions = settings?.currencyFormattingRegions;
-  const direction = useDocumentDirection();
-
-  useEffect(() => {
-    setAddonLocalizationSnapshot({
-      locale: resolvedFormattingLocale,
-      uiLocale,
-      direction,
-      timezone: formattingTimezone,
-      currencyFormattingRegions,
-    });
-  }, [
-    resolvedFormattingLocale,
-    uiLocale,
-    direction,
-    formattingTimezone,
-    currencyFormattingRegions,
-  ]);
 
   if (settings && !formattingRegion) {
     throw new Error("Loaded settings are missing the required formatting region");
@@ -213,11 +171,6 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             >
               {t("retry")}
             </Button>
-            {profile && (
-              <Button variant="ghost" onClick={profile.switchProfile}>
-                {t("profiles.switch", { defaultValue: "Switch profile" })}
-              </Button>
-            )}
           </>
         )}
       </StartupScreen>
@@ -246,11 +199,8 @@ export function useSettingsContext() {
 }
 // Keep references to system theme listeners so we can clean up when switching modes
 let appearanceGeneration = 0;
-// Whether the page and window already follow the system theme, and the
-// generation that retires the listeners and window calls of earlier modes.
+// Keep a single browser media query subscription while following the system theme.
 let followingSystemTheme = false;
-let themeGeneration = 0;
-let tauriThemeUnlisten: (() => void) | null = null;
 let mediaQueryList: MediaQueryList | null = null;
 let mediaQueryUnsubscribe: (() => void) | null = null;
 
@@ -263,14 +213,6 @@ function applyResolvedTheme(resolved: "light" | "dark") {
 
 // Cleanup any existing system listeners
 function cleanupSystemThemeListeners() {
-  if (tauriThemeUnlisten) {
-    try {
-      tauriThemeUnlisten();
-    } catch {
-      // noop
-    }
-    tauriThemeUnlisten = null;
-  }
   if (mediaQueryUnsubscribe) {
     try {
       mediaQueryUnsubscribe();
@@ -280,25 +222,6 @@ function cleanupSystemThemeListeners() {
     mediaQueryUnsubscribe = null;
   }
   mediaQueryList = null;
-}
-
-// Only desktop windows follow the OS theme; tao's iOS and Android windows
-// always report light.
-async function getDesktopWindow() {
-  if (!isTauri) return null;
-  const platform = await getPlatform();
-  if (!platform.is_desktop) return null;
-  const { getCurrentWindow } = await import("@tauri-apps/api/window");
-  return getCurrentWindow();
-}
-
-// iOS: WKWebView neither scales page text by Dynamic Type nor reports its size,
-// so the app measures it. Android's native side sets the scale before load, and
-// the web and desktop builds have none.
-async function refreshIosTextScale() {
-  if (!isTauri) return;
-  const platform = await getPlatform();
-  if (platform.os === "ios") setSystemTextScale(measureDynamicTypeScale());
 }
 
 // Sets <html data-text-size> and caches it for index.html's next start.
@@ -337,11 +260,6 @@ const applySettingsToDocument = async (newSettings: Settings) => {
   document.body.classList.remove("font-mono", "font-sans", "font-serif");
   document.body.classList.add(newSettings.font);
 
-  // Text size scales the root font size. Until one is picked it follows the
-  // system's font scale where the app knows one (Android, iOS); an unknown name
-  // shows the default.
-  await refreshIosTextScale();
-  if (application !== appearanceGeneration) return;
   applyTextSize(newSettings.textSize);
 
   // Cache pre-auth presentation settings so bootstrap UI does not flash defaults.
@@ -355,14 +273,9 @@ const applySettingsToDocument = async (newSettings: Settings) => {
     // noop – localStorage may be unavailable
   }
 
-  // Every settings save reapplies the settings. Once the window follows the
-  // system, leave it: on Linux each of those window calls waits on the desktop
-  // portal. An explicit theme costs no portal read and is set again, since on
-  // Linux a desktop theme change can override it (tao #1382).
   const followSystem = newSettings.theme === "system";
   if (followSystem && followingSystemTheme) return;
   followingSystemTheme = followSystem;
-  const themeApplication = ++themeGeneration;
   cleanupSystemThemeListeners();
 
   // Handle theme mode
@@ -389,47 +302,9 @@ const applySettingsToDocument = async (newSettings: Settings) => {
       }
     }
 
-    // On desktop, also sync with the window theme + listen to OS changes
-    (async () => {
-      try {
-        const currentWindow = await getDesktopWindow();
-        if (!currentWindow || themeApplication !== themeGeneration) return;
-        await currentWindow.setTheme(null);
-        const current = await currentWindow.theme();
-        if (themeApplication !== themeGeneration) return;
-        if (current === "dark" || current === "light") {
-          applyResolvedTheme(current);
-        }
-        const unlisten = await currentWindow.onThemeChanged(({ payload }) => {
-          if (themeApplication !== themeGeneration) return;
-          const next = payload === "dark" ? "dark" : "light";
-          applyResolvedTheme(next);
-        });
-        if (themeApplication !== themeGeneration) unlisten();
-        else tauriThemeUnlisten = unlisten;
-      } catch {
-        // Let the next save try again.
-        if (themeApplication === themeGeneration) followingSystemTheme = false;
-        logger.error("Error setting window theme.");
-      }
-    })();
-
     applyResolvedTheme(initial);
     return;
   }
 
-  // Explicit light/dark mode
-  const explicit = newSettings.theme === "dark" ? "dark" : "light";
-  applyResolvedTheme(explicit);
-
-  // On desktop, match the window theme to the explicit mode
-  (async () => {
-    try {
-      const currentWindow = await getDesktopWindow();
-      if (!currentWindow || themeApplication !== themeGeneration) return;
-      await currentWindow.setTheme(explicit);
-    } catch {
-      logger.error("Error setting window theme.");
-    }
-  })();
+  applyResolvedTheme(newSettings.theme === "dark" ? "dark" : "light");
 };

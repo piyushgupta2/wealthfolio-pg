@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { useAssetLogoOverride } from "@/lib/asset-logo-registry";
 import { parseOccSymbol } from "@/lib/occ-symbol";
 import { cn } from "@/lib/utils";
 import {
@@ -11,12 +10,15 @@ import {
   getTickerLogoPaths,
 } from "@wealthfolio/ui";
 
+declare const __WEALTHFOLIO_TICKER_LOGOS__: string[];
+
+const bundledLogos =
+  typeof __WEALTHFOLIO_TICKER_LOGOS__ === "undefined"
+    ? null
+    : new Set(__WEALTHFOLIO_TICKER_LOGOS__);
+
 interface TickerAvatarProps {
   symbol: string;
-  /** Enables an asset-scoped custom-logo override lookup. */
-  assetId?: string | null;
-  /** Explicit image to show first (e.g. a not-yet-saved preview). */
-  src?: string;
   exchangeMic?: string | null;
   instrumentType?: string | null;
   className?: string;
@@ -27,8 +29,6 @@ const getFallbackAvatarLabel = (symbol: string): string => symbol.slice(0, 4);
 
 export const TickerAvatar = ({
   symbol,
-  assetId,
-  src,
   exchangeMic,
   instrumentType,
   className = "size-8",
@@ -43,28 +43,21 @@ export const TickerAvatar = ({
   const fullSymbol = logoSymbol ? logoSymbol.toUpperCase() : "";
 
   const cashAvatarLabel = getCashAvatarLabel(fullSymbol);
-  const override = useAssetLogoOverride(cashAvatarLabel ? {} : { assetId, symbol: fullSymbol });
-  const customSrc = src ?? override.dataUri;
-
-  // Candidate chain: custom override → exact market logo → unsuffixed/shared logo.
-  const bundledLogoUrls = getTickerLogoPaths(fullSymbol, exchangeMic, instrumentType);
-  const candidates = [customSrc, ...bundledLogoUrls].filter(
-    (url, index, all): url is string => !!url && all.indexOf(url) === index,
-  );
-  // Key the chain by identity, not by the (possibly 200 KB) data URI itself.
-  const customKey = src
-    ? `src:${src.length}`
-    : override.dataUri
-      ? (override.ref?.sha256 ?? "")
-      : "";
-  const chainKey = `${customKey}\n${bundledLogoUrls.join("\n")}`;
+  // Try the exact market logo before the unsuffixed logo.
+  const possibleLogos = getTickerLogoPaths(fullSymbol, exchangeMic, instrumentType);
+  const bundledLogoUrls = bundledLogos
+    ? possibleLogos
+        .filter((url) => bundledLogos.has(url))
+        .map((url) => (import.meta.env.DEV ? url : `/assets${url}`))
+    : possibleLogos;
+  const chainKey = bundledLogoUrls.join("\n");
   const fallbackAvatarLabel = baseSymbol ? getFallbackAvatarLabel(baseSymbol) : "•";
 
   // Index of the candidate currently shown; restarts from 0 whenever the chain changes
   const [failed, setFailed] = useState({ chainKey, index: 0 });
   const candidateIndex = failed.chainKey === chainKey ? failed.index : 0;
-  const logoUrl = candidates[candidateIndex] ?? "";
-  const logoSource = !logoUrl ? "initials" : logoUrl === customSrc ? "custom" : "bundled";
+  const logoUrl = bundledLogoUrls[candidateIndex] ?? "";
+  const logoSource = logoUrl ? "bundled" : "initials";
 
   if (cashAvatarLabel) {
     return (
@@ -85,7 +78,7 @@ export const TickerAvatar = ({
         alt={fullSymbol}
         className={imageClassName}
         onLoadingStatusChange={(status) => {
-          if (status === "error" && logoUrl && candidateIndex < candidates.length) {
+          if (status === "error" && logoUrl && candidateIndex < bundledLogoUrls.length) {
             setFailed({ chainKey, index: candidateIndex + 1 });
           }
         }}

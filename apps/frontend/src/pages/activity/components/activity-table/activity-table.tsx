@@ -38,14 +38,12 @@ import {
   PriceDisplay,
   useAmountFormatting,
   useDateFormatting,
-  buttonVariants,
   Card,
   Empty,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
   EmptyDescription,
-  EmptyContent,
 } from "@wealthfolio/ui";
 import { DataTableColumnHeader } from "@wealthfolio/ui/components/ui/data-table/data-table-column-header";
 import {
@@ -64,18 +62,14 @@ import {
   TableRow,
 } from "@wealthfolio/ui/components/ui/table";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
-import { connectPagePath } from "@/features/wealthfolio-connect/lib/connect-url";
 import { InfiniteScrollTrigger } from "@/components/infinite-scroll-trigger";
 import { useBalancePrivacy } from "@/hooks/use-balance-privacy";
 import { useHorizontalOverflow } from "@/hooks/use-horizontal-overflow";
-import { usePersistentState } from "@/hooks/use-persistent-state";
+import { usePersistentState } from "@wealthfolio/ui";
 import {
   observeCurrentScrollOffset,
   useVirtualScrollContainer,
 } from "@/hooks/use-virtual-scroll-container";
-import { useActivityMutations } from "../../hooks/use-activity-mutations";
-import { ActivityOperations } from "../activity-operations";
 import { ActivityTypeBadge } from "../activity-type-badge";
 import { calculateIncomeGrossAmount } from "@/lib/activity-final-amount";
 import { flattenDayGroups } from "@/lib/day-groups";
@@ -124,6 +118,8 @@ const SYMBOL_MIN_WIDTH = 10;
 interface ActivityTableProps {
   activities: ActivityDetails[];
   isLoading: boolean;
+  allowSorting?: boolean;
+  renderRowActions: (activity: ActivityDetails) => React.ReactNode;
   sorting: SortingState;
   onSortingChange: (sorting: SortingState) => void;
   /**
@@ -132,16 +128,6 @@ interface ActivityTableProps {
    */
   groupByDay?: boolean;
   handleEdit: (activity?: ActivityDetails) => void;
-  handleDelete: (activity: ActivityDetails) => void;
-  onLinkTransfer?: (activity: ActivityDetails) => void;
-  onUnlinkTransfer?: (activity: ActivityDetails) => void;
-  /** Each account's type by id, for the row menu's card actions. */
-  accountTypeById?: ReadonlyMap<string, string>;
-  filtersActive?: boolean;
-  onAdd?: () => void;
-  /** Show a "Connect Account" button next to the add button when there are no activities. */
-  showConnectAccountLink?: boolean;
-  onClearFilters?: () => void;
   onLoadMore?: () => void;
   hasNextPage?: boolean;
   isFetching?: boolean;
@@ -152,18 +138,12 @@ interface ActivityTableProps {
 export const ActivityTable = ({
   activities,
   isLoading,
+  allowSorting = true,
+  renderRowActions,
   sorting,
   onSortingChange,
   groupByDay = false,
   handleEdit,
-  handleDelete,
-  onLinkTransfer,
-  onUnlinkTransfer,
-  accountTypeById,
-  filtersActive = false,
-  onAdd,
-  showConnectAccountLink = false,
-  onClearFilters,
   onLoadMore,
   hasNextPage = false,
   isFetching,
@@ -175,16 +155,8 @@ export const ActivityTable = ({
   const { isBalanceHidden } = useBalancePrivacy();
   const { t } = useTranslation();
   const reviewExplanation = useReviewExplanation();
-  const { duplicateActivityMutation } = useActivityMutations();
-  // mutateAsync is stable; the mutation object is not, and `columns` depends on this handler.
-  const { mutateAsync: duplicateActivity } = duplicateActivityMutation;
   const { settings } = useSettingsContext();
   const appTimezone = settings?.timezone?.trim() || undefined;
-
-  const handleDuplicate = React.useCallback(
-    async (activity: ActivityDetails) => duplicateActivity(activity),
-    [duplicateActivity],
-  );
 
   const [columnVisibility, setColumnVisibility] = usePersistentState<VisibilityState>(
     ACTIVITY_TABLE_COLUMN_VISIBILITY_KEY,
@@ -242,7 +214,6 @@ export const ActivityTable = ({
           const isTransferActivity =
             activityType === ActivityType.TRANSFER_IN || activityType === ActivityType.TRANSFER_OUT;
           const isAssetBackedIncome = isAssetBackedIncomeActivity(activityType, symbol, assetId);
-          const hasAsset = Boolean(assetId?.trim());
           const isCash = isTransferActivity
             ? isCashTransfer(activityType, symbol, assetId)
             : isCashActivity(activityType) && !isAssetBackedIncome;
@@ -285,7 +256,7 @@ export const ActivityTable = ({
                 symbol={avatarSymbol}
                 exchangeMic={row.original.exchangeMic}
                 instrumentType={row.original.instrumentType}
-                assetId={assetId}
+
                 className="h-8 w-8 shrink-0"
               />
               <div className="flex min-w-0 flex-col">
@@ -311,17 +282,7 @@ export const ActivityTable = ({
             </div>
           );
 
-          const body =
-            isCash || !hasAsset ? (
-              content
-            ) : (
-              <Link to={`/holdings/${encodeURIComponent(assetId)}`} className="-m-1 block p-1">
-                {content}
-              </Link>
-            );
-          if (!row.original.needsReview) return body;
-          // The review icon is a button with its own tooltip, so it sits beside
-          // the asset link rather than inside it.
+          if (!row.original.needsReview) return content;
           return (
             <div className="flex items-center gap-2">
               <NeedsReviewIcon
@@ -329,7 +290,7 @@ export const ActivityTable = ({
                 reasons={getProviderMappingReasons(row.original)}
                 explanation={reviewExplanation}
               />
-              {body}
+              {content}
             </div>
           );
         },
@@ -795,20 +756,7 @@ export const ActivityTable = ({
             </div>
           );
         },
-        cell: ({ row }) => {
-          return (
-            <ActivityOperations
-              row={row}
-              onEdit={handleEdit}
-              onDelete={handleDelete}
-              onDuplicate={handleDuplicate}
-              onLinkTransfer={onLinkTransfer}
-              onUnlinkTransfer={onUnlinkTransfer}
-              accountType={accountTypeById?.get(row.original.accountId)}
-              hoverReveal
-            />
-          );
-        },
+        cell: ({ row }) => renderRowActions(row.original),
         enableHiding: false,
       },
     ],
@@ -818,11 +766,7 @@ export const ActivityTable = ({
       groupByDay,
       isBalanceHidden,
       handleEdit,
-      handleDelete,
-      handleDuplicate,
-      onLinkTransfer,
-      onUnlinkTransfer,
-      accountTypeById,
+      renderRowActions,
       amountFormatting,
       showsCashBalance,
       symbolExchangeCountMap,
@@ -848,6 +792,7 @@ export const ActivityTable = ({
     // row the height cached for whatever activity previously sat at its index.
     getRowId: (row) => row.id,
     manualSorting: true,
+    enableSorting: allowSorting,
     onSortingChange: handleSortingChange,
     onColumnVisibilityChange: setColumnVisibility,
     state: {
@@ -936,37 +881,8 @@ export const ActivityTable = ({
               <Icons.Activity />
             </EmptyMedia>
             <EmptyTitle>{t("activity:table.no_activities")}</EmptyTitle>
-            <EmptyDescription>
-              {filtersActive
-                ? t("activity:table.no_activities_filtered")
-                : t("activity:table.no_activities_desc")}
-            </EmptyDescription>
+            <EmptyDescription>{t("activity:table.no_activities_desc")}</EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            {filtersActive ? (
-              onClearFilters ? (
-                <Button variant="outline" onClick={onClearFilters}>
-                  {t("activity:table.clear_filters")}
-                </Button>
-              ) : null
-            ) : onAdd ? (
-              <div className="flex flex-col items-center gap-3 sm:flex-row">
-                <Button onClick={onAdd}>
-                  <Icons.Plus className="me-2 h-4 w-4" aria-hidden="true" />
-                  {t("activity:add_activity")}
-                </Button>
-                {showConnectAccountLink && (
-                  <Link
-                    to={connectPagePath("activities_empty")}
-                    className={buttonVariants({ variant: "outline" })}
-                  >
-                    <Icons.CloudSync2 className="me-2 h-4 w-4" aria-hidden="true" />
-                    {t("activity:page.connect_account")}
-                  </Link>
-                )}
-              </div>
-            ) : null}
-          </EmptyContent>
         </Empty>
       </div>
     );

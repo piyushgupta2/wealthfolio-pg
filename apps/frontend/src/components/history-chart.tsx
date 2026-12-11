@@ -1,10 +1,9 @@
 import { useBalancePrivacy } from "@/hooks/use-balance-privacy";
-import { useChartScrubHaptic } from "@/hooks/use-chart-scrub-haptic";
-import { useIsMobileViewport, useViewportBelow } from "@/hooks/use-platform";
+import { useViewportBelow } from "@/hooks/use-platform";
 import { formatDate } from "@/lib/utils";
 import { AmountDisplay, useDateFormatting } from "@wealthfolio/ui";
 import { ChartConfig, ChartContainer } from "@wealthfolio/ui/components/ui/chart";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Area, AreaChart, ReferenceDot, Tooltip, XAxis, YAxis } from "recharts";
 import type { MouseHandlerDataParam } from "recharts/types/synchronisation/types";
@@ -29,6 +28,7 @@ export interface HistoryChartData {
 
 interface HistoryChartProps {
   data: HistoryChartData[];
+  showNetContribution?: boolean;
   isLoading?: boolean;
   /** Dates with manual snapshots (YYYY-MM-DD format) */
   snapshotDates?: string[];
@@ -61,6 +61,7 @@ interface TooltipBaseProps {
 interface CustomTooltipProps extends TooltipBaseProps {
   isBalanceHidden: boolean;
   isChartHovered: boolean;
+  showNetContribution?: boolean;
   color: string;
 }
 
@@ -69,6 +70,7 @@ const CustomTooltip = ({
   payload,
   isBalanceHidden,
   isChartHovered,
+  showNetContribution = true,
   color,
 }: CustomTooltipProps) => {
   const dateFormatting = useDateFormatting();
@@ -115,7 +117,7 @@ const CustomTooltip = ({
           className="text-xs font-semibold"
         />
       </div>
-      {isChartHovered && netContributionPayload && (
+      {showNetContribution && isChartHovered && netContributionPayload && (
         <div className="flex items-center justify-between space-x-2">
           <div className="flex items-center space-x-1.5">
             <span
@@ -147,18 +149,16 @@ export function HistoryChart({
   onMarkerClick,
   scaleMode,
   netContributionMaxDomainSpanRatio,
+  showNetContribution = true,
   minDomainSpanRatio,
   color = "var(--gain)",
 }: HistoryChartProps) {
   const { t } = useTranslation();
-  const scrubHaptic = useChartScrubHaptic();
   const { isBalanceHidden } = useBalancePrivacy();
   const [isChartHovered, setIsChartHovered] = useState(false);
   const [hoveredMarker, setHoveredMarker] = useState(false);
-  const isMobile = useIsMobileViewport();
   // globals.css clips flex overflow through 1024px; useViewportBelow is exclusive.
   const keepTooltipInside = useViewportBelow(1025);
-  const isTouchScrubbingRef = useRef(false);
   const id = useId();
   const fillGradientId = `historyFill-${id}`;
   const strokeGradientId = `historyStroke-${id}`;
@@ -252,26 +252,12 @@ export function HistoryChart({
   // Gradient stops for fill and stroke based on zero crossing
   const zeroPercent = `${(zeroOffset * 100).toFixed(1)}%`;
 
-  const maybeTriggerScrubHaptic = (chartState: MouseHandlerDataParam) => {
-    if (!isMobile || !isTouchScrubbingRef.current || !chartState.isTooltipActive) {
-      return;
-    }
-    scrubHaptic.tick(chartState.activeLabel);
-  };
-
-  const resetTouchScrubState = () => {
-    isTouchScrubbingRef.current = false;
-    scrubHaptic.reset();
-  };
-
   const handleChartMove = (chartState: MouseHandlerDataParam) => {
     if (!showMarkers || chartState.activeLabel == null) {
       setHoveredMarker(false);
     } else {
       setHoveredMarker(markerDateSet.has(String(chartState.activeLabel)));
     }
-
-    maybeTriggerScrubHaptic(chartState);
   };
 
   return (
@@ -292,7 +278,6 @@ export function HistoryChart({
         onMouseLeave={() => {
           setIsChartHovered(false);
           setHoveredMarker(false);
-          resetTouchScrubState();
         }}
         onMouseMove={handleChartMove}
         onClick={(chartState) => {
@@ -303,7 +288,6 @@ export function HistoryChart({
           }
         }}
         onTouchStart={(chartState) => {
-          isTouchScrubbingRef.current = true;
           setIsChartHovered(true);
           handleChartMove(chartState);
         }}
@@ -311,7 +295,6 @@ export function HistoryChart({
         onTouchEnd={() => {
           setIsChartHovered(false);
           setHoveredMarker(false);
-          resetTouchScrubState();
         }}
       >
         <defs>
@@ -359,6 +342,7 @@ export function HistoryChart({
               {...(props as unknown as TooltipBaseProps)}
               isBalanceHidden={isBalanceHidden}
               isChartHovered={isChartHovered}
+              showNetContribution={showNetContribution}
               color={color}
             />
           )}
@@ -389,7 +373,7 @@ export function HistoryChart({
           fill={`url(#${fillGradientId})`}
           style={{ pointerEvents: "none" }}
         />
-        {scaleConfig.showNetContribution && (
+        {showNetContribution && scaleConfig.showNetContribution && (
           <Area
             animationDuration={300}
             animationEasing="ease-out"

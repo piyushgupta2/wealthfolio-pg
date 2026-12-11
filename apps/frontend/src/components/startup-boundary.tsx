@@ -9,7 +9,6 @@ function StartupFailure() {
   const { t } = useTranslation("common", { useSuspense: false });
   return (
     <StartupScreen
-      profile={null}
       message={t("profiles.startupFailed", { defaultValue: "Couldn't open Wealthfolio" })}
       error={t("profiles.reloadHelp", {
         defaultValue: "Reload to try opening your profile again.",

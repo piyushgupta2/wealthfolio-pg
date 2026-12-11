@@ -17,17 +17,9 @@ export interface AccountItemProps {
   onEdit: (account: Account) => void;
   onDelete: (account: Account) => void;
   onArchive: (account: Account, archive: boolean) => void;
-  onHide: (account: Account, hide: boolean) => void;
 }
 
-export function AccountItem({
-  account,
-  platform,
-  onEdit,
-  onDelete,
-  onArchive,
-  onHide,
-}: AccountItemProps) {
+export function AccountItem({ account, platform, onEdit, onDelete, onArchive }: AccountItemProps) {
   const { t } = useTranslation();
   // Check if account is synced from broker (has provider_account_id set)
   const isSynced = !!account.providerAccountId;
@@ -140,7 +132,6 @@ export function AccountItem({
           onEdit={onEdit}
           onDelete={onDelete}
           onArchive={onArchive}
-          onHide={onHide}
         />
       }
     />

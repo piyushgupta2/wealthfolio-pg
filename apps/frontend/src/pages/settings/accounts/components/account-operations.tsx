@@ -27,7 +27,6 @@ export interface AccountOperationsProps {
   onEdit: (account: Account) => void | undefined;
   onDelete: (account: Account) => void | undefined;
   onArchive: (account: Account, archive: boolean) => void | undefined;
-  onHide: (account: Account, hide: boolean) => void | undefined;
 }
 
 export function AccountOperations({
@@ -35,7 +34,6 @@ export function AccountOperations({
   onEdit,
   onDelete,
   onArchive,
-  onHide,
 }: AccountOperationsProps) {
   const { t } = useTranslation();
   const [showDeleteAlert, setShowDeleteAlert] = useState(false);
@@ -70,11 +68,6 @@ export function AccountOperations({
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => onEdit(account)}>
             {t("settings:accounts_operations_edit")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onHide(account, account.isActive)}>
-            {account.isActive
-              ? t("settings:accounts.operations_hide")
-              : t("settings:accounts.operations_show")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           {account.isArchived ? (

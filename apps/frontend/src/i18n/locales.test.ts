@@ -7,10 +7,6 @@ const catalogDirectories = Object.keys(
 ).map((path) => path.replace("./locales/", "").replace("/common.json", ""));
 
 describe("supported locales", () => {
-  // The locale list is duplicated across three places (see README "Adding a
-  // language"). Two of them are TypeScript and can be checked here; the Rust
-  // SUPPORTED_UI_LANGUAGES cannot be reached from this side and still has to be
-  // updated by hand.
   it("keeps i18next-cli in sync with SUPPORTED_LOCALES", () => {
     expect([...i18nextConfig.locales].sort()).toEqual([...SUPPORTED_LOCALE_CODES].sort());
   });
@@ -28,10 +24,6 @@ describe("supported locales", () => {
     expect(chinese).toEqual(["zh", "zh-Hant"]);
   });
 
-  // Add-on authors write these codes by hand, so the mapping has to be
-  // forgiving about script/region spelling without ever crossing the
-  // Simplified/Traditional boundary. Mirrors the Rust tests in
-  // crates/core/src/settings/settings_service.rs.
   describe("normalizeLocaleCode", () => {
     it.each(["zh-TW", "zh_TW", "ZH-tw", "zh-Hant", "zh-Hant-TW", "zh-HK", "zh-MO", "zh-Hant-HK"])(
       "maps the Traditional alias %s to zh-Hant",

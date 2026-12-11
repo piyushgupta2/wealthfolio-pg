@@ -89,19 +89,19 @@ const Balance: React.FC<BalanceProps> = ({
 
   if (isUnavailable) {
     return (
-      <h1
+      <p
         className="font-heading text-muted-foreground text-display font-normal"
         data-testid="portfolio-balance"
       >
         {t("performance:not_available")}
-      </h1>
+      </p>
     );
   }
 
   // The hero figure: the type scale's display step at regular weight, so the number
   // reads large but quiet.
   return (
-    <h1 className="font-heading text-display font-normal" data-testid="portfolio-balance">
+    <p className="font-heading text-display font-normal" data-testid="portfolio-balance">
       {isBalanceHidden ? (
         <span className="text-4x">{hiddenValue}</span>
       ) : (
@@ -131,7 +131,7 @@ const Balance: React.FC<BalanceProps> = ({
           </span>
         </>
       )}
-    </h1>
+    </p>
   );
 };
 

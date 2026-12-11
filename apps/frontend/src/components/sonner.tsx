@@ -1,4 +1,4 @@
-import { useIsMobileViewport } from "@/hooks";
+import { useIsMobileViewport } from "@/hooks/use-platform";
 import { useDocumentDirection } from "@/i18n/direction";
 import { useSettingsContext } from "@/lib/settings-provider";
 import { Icons, Spinner } from "@wealthfolio/ui";

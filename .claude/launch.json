@@ -4,8 +4,10 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["run", "dev:web"],
-      "port": 1430
+      "runtimeArgs": [
+        "dev"
+      ],
+      "port": 5173
     }
   ]
 }

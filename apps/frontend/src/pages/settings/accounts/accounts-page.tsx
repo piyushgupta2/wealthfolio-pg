@@ -1,10 +1,5 @@
-import { getPlatforms } from "@/features/wealthfolio-connect";
-import { connectPagePath } from "@/features/wealthfolio-connect/lib/connect-url";
-import { useShowConnectAccountLink } from "@/features/wealthfolio-connect/hooks/use-show-connect-account-link";
 import { useAccounts } from "@/hooks/use-accounts";
-import { QueryKeys } from "@/lib/query-keys";
-import type { Account, Platform } from "@/lib/types";
-import { useQuery } from "@tanstack/react-query";
+import type { Account } from "@/lib/types";
 import {
   Button,
   Card,
@@ -13,7 +8,6 @@ import {
   Separator,
   Skeleton,
   AnimatedToggleGroup,
-  buttonVariants,
   Empty,
   EmptyHeader,
   EmptyMedia,
@@ -24,7 +18,6 @@ import {
 import { Input } from "@wealthfolio/ui/components/ui/input";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import { SettingsHeader } from "../settings-header";
 import { AccountEditModal } from "./components/account-edit-modal";
 import { SettingsList } from "@/components/settings-list";
@@ -32,24 +25,14 @@ import { AccountItem } from "./components/account-item";
 import { useAccountMutations } from "./components/use-account-mutations";
 import { badgeVariants } from "@wealthfolio/ui";
 
-type FilterType = "all" | "active" | "archived" | "hidden";
+type FilterType = "all" | "active" | "archived";
 
 const SettingsAccountsPage = () => {
   const { t } = useTranslation();
-  const { accounts, isLoading } = useAccounts({ filterActive: false, includeArchived: true });
-  const showConnectLink = useShowConnectAccountLink();
-
-  const { data: platforms } = useQuery<Platform[], Error>({
-    queryKey: [QueryKeys.PLATFORMS],
-    queryFn: getPlatforms,
+  const { accounts, isLoading, error } = useAccounts({
+    filterActive: false,
+    includeArchived: true,
   });
-
-  // Create a map of platform ID to platform for quick lookup
-  const platformMap = useMemo(() => {
-    if (!platforms) return new Map<string, Platform>();
-    return new Map(platforms.map((p) => [p.id, p]));
-  }, [platforms]);
-
   const [visibleModal, setVisibleModal] = useState(false);
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -78,13 +61,6 @@ const SettingsAccountsPage = () => {
     });
   };
 
-  const handleHideAccount = (account: Account, hide: boolean) => {
-    updateAccountMutation.mutate({
-      ...account,
-      isActive: !hide,
-    });
-  };
-
   // Filter and search accounts
   const filteredAccounts = useMemo(() => {
     let result = accounts;
@@ -107,9 +83,6 @@ const SettingsAccountsPage = () => {
         break;
       case "archived":
         result = result.filter((a) => a.isArchived);
-        break;
-      case "hidden":
-        result = result.filter((a) => !a.isActive && !a.isArchived);
         break;
       default:
         break;
@@ -152,15 +125,15 @@ const SettingsAccountsPage = () => {
     );
   }
 
+  if (error) return <p role="alert">{error.message}</p>;
+
   const renderAccountItem = (account: Account) => (
     <li key={account.id}>
       <AccountItem
         account={account}
-        platform={account.platformId ? platformMap.get(account.platformId) : undefined}
         onEdit={handleEditAccount}
         onDelete={handleDeleteAccount}
         onArchive={handleArchiveAccount}
-        onHide={handleHideAccount}
       />
     </li>
   );
@@ -230,7 +203,6 @@ const SettingsAccountsPage = () => {
             items={[
               { value: "all", label: t("settings:accounts.filter_all") },
               { value: "active", label: t("settings:accounts.filter_active") },
-              { value: "hidden", label: t("settings:accounts.filter_hidden") },
               { value: "archived", label: t("settings:accounts.filter_archived") },
             ]}
           />
@@ -252,14 +224,6 @@ const SettingsAccountsPage = () => {
                   <Icons.Plus className="me-2 h-4 w-4" />
                   {t("settings:accounts_add_first")}
                 </Button>
-                {showConnectLink && (
-                  <Link
-                    to={connectPagePath("settings_accounts")}
-                    className={buttonVariants({ variant: "link" })}
-                  >
-                    {t("settings:accounts_connect_account")}
-                  </Link>
-                )}
               </EmptyContent>
             </Empty>
           ) : filteredAccounts.length === 0 ? (

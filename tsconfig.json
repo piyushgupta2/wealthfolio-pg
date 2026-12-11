@@ -1,9 +1,7 @@
 {
-  "extends": "./tsconfig.base.json",
+  "files": [],
   "references": [
-    { "path": "./apps/frontend" },
     { "path": "./packages/ui" },
-    { "path": "./packages/addon-sdk" }
-  ],
-  "files": []
+    { "path": "./apps/frontend" }
+  ]
 }

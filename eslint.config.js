@@ -6,8 +6,6 @@ export default [
     ignores: [
       "dist/**",
       "node_modules/**",
-      "apps/tauri/**",
-      "apps/server/**",
       "apps/frontend/**",
       "*.config.js",
       "*.config.ts",
@@ -16,16 +14,11 @@ export default [
       "**/*.d.ts",
       "**/recharts/**",
       "**/react-qr-code/**",
-      // Local data and embedded addon bundles
-      "db/**",
       // Let package workspaces handle their own linting
       "packages/**",
       // Test and build artifacts
       "playwright-report/**",
       "test-results/**",
-      "scripts/**",
-      "e2e/**",
-      "target/**",
     ],
   },
 

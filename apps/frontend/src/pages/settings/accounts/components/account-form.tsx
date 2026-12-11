@@ -10,14 +10,12 @@ import { Switch } from "@wealthfolio/ui/components/ui/switch";
 
 import { newAccountSchema } from "@/lib/schemas";
 import { AccountType } from "@/lib/constants";
-import { useTaxonomy } from "@/hooks/use-taxonomies";
 import { cn } from "@/lib/utils";
 import {
   CurrencyInput,
   RadioGroup,
   RadioGroupItem,
   ResponsiveSelect,
-  AnimatedToggleGroup,
   type ResponsiveSelectOption,
 } from "@wealthfolio/ui";
 import { Alert, AlertDescription } from "@wealthfolio/ui/components/ui/alert";
@@ -40,7 +38,6 @@ import {
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -48,89 +45,8 @@ import {
 } from "@wealthfolio/ui/components/ui/form";
 import { Icons } from "@wealthfolio/ui/components/ui/icons";
 import { Input } from "@wealthfolio/ui/components/ui/input";
-import { Label } from "@wealthfolio/ui/components/ui/label";
 
 import { useAccountMutations } from "./use-account-mutations";
-
-const CASH_ALLOCATION_DEFAULT_VALUE = "__default__";
-const CASH_FIXED_INCOME_CATEGORY_ID = "FIXED_INCOME";
-
-function getCashCategoryFromMeta(meta?: string | null): string | null {
-  if (!meta) return null;
-  try {
-    const parsed = JSON.parse(meta) as Record<string, unknown>;
-    const allocation = parsed.allocation as Record<string, unknown> | undefined;
-    return (allocation?.cashCategoryId as string) ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function setCashCategoryInMeta(meta: string | null | undefined, categoryId: string | null): string {
-  let parsed: Record<string, unknown> = {};
-  if (meta) {
-    try {
-      parsed = JSON.parse(meta) as Record<string, unknown>;
-    } catch {
-      // ignore
-    }
-  }
-  if (categoryId) {
-    parsed.allocation = { cashCategoryId: categoryId };
-  } else {
-    delete parsed.allocation;
-  }
-  return JSON.stringify(parsed);
-}
-
-function getSelectableCashCategoryFromMeta(meta?: string | null): string {
-  const categoryId = getCashCategoryFromMeta(meta);
-  return categoryId === CASH_FIXED_INCOME_CATEGORY_ID
-    ? CASH_FIXED_INCOME_CATEGORY_ID
-    : CASH_ALLOCATION_DEFAULT_VALUE;
-}
-
-// The methods the portfolio engine computes (CostBasisMethod::ALL); an account
-// without a method in its meta uses FIFO.
-const COST_BASIS_METHODS: readonly string[] = ["FIFO", "LIFO", "HIFO", "WAC"];
-const DEFAULT_COST_BASIS_METHOD = "FIFO";
-
-function asObject(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function parseMetaObject(meta?: string | null): Record<string, unknown> | null {
-  if (!meta) return null;
-  try {
-    return asObject(JSON.parse(meta));
-  } catch {
-    return null;
-  }
-}
-
-function getAccountingFromMeta(meta?: string | null): Record<string, unknown> {
-  return asObject(parseMetaObject(meta)?.accounting) ?? {};
-}
-
-// The stored code as core reads it: exactly, without trimming or case folding,
-// so a code core refuses reads as unsupported here too.
-function getCostBasisMethodFromMeta(meta?: string | null): string {
-  const accounting = getAccountingFromMeta(meta);
-  const method = accounting.costBasisMethod ?? accounting.cost_basis_method;
-  return typeof method === "string" ? method : DEFAULT_COST_BASIS_METHOD;
-}
-
-function setCostBasisMethodInMeta(meta: string | null | undefined, method: string): string {
-  // Meta that is not a JSON object cannot hold settings: start a new one.
-  const parsed = parseMetaObject(meta) ?? {};
-  // Keep the rest of the accounting settings; one spelling of the method key.
-  const accounting = { ...getAccountingFromMeta(meta) };
-  delete accounting.cost_basis_method;
-  parsed.accounting = { ...accounting, costBasisMethod: method };
-  return JSON.stringify(parsed);
-}
 
 const accountTypeIcons = {
   [AccountType.SECURITIES]: Icons.Briefcase,
@@ -198,50 +114,6 @@ export function AccountForm({
   const currentTrackingMode = form.watch("trackingMode");
   const currentAccountType = form.watch("accountType");
   const isCreditCardAccount = currentAccountType === AccountType.CREDIT_CARD;
-  const isCashAccount = currentAccountType === AccountType.CASH;
-  // Only transactions accounts that hold securities keep lots.
-  const showsCostBasisMethod =
-    currentTrackingMode === "TRANSACTIONS" && !isCashAccount && !isCreditCardAccount;
-
-  const currentMeta = form.watch("meta");
-  const costBasisMethod = getCostBasisMethodFromMeta(currentMeta);
-  const savedCostBasisMethod = getCostBasisMethodFromMeta(defaultValues?.meta);
-  // Collapsed while the account uses the default; open when it does not, so
-  // a non-default method is never hidden.
-  const [costBasisOpen, setCostBasisOpen] = useState(
-    savedCostBasisMethod !== DEFAULT_COST_BASIS_METHOD,
-  );
-  const costBasisChanged = !!defaultValues?.id && costBasisMethod !== savedCostBasisMethod;
-  const costBasisDescription = COST_BASIS_METHODS.includes(costBasisMethod)
-    ? t(`settings:accounts.form_cost_basis_method_${costBasisMethod.toLowerCase()}_description`)
-    : null;
-  const costBasisMethods: ResponsiveSelectOption[] = useMemo(() => {
-    const options: ResponsiveSelectOption[] = COST_BASIS_METHODS.map((method) => ({
-      label: t(`settings:accounts.form_cost_basis_method_${method.toLowerCase()}`),
-      value: method,
-    }));
-    // A stored method the engine does not compute fails this account's
-    // calculation: show it, so choosing another is the fix.
-    if (!COST_BASIS_METHODS.includes(costBasisMethod)) {
-      options.push({
-        label: t("settings:accounts.form_cost_basis_method_unsupported", {
-          method: costBasisMethod,
-        }),
-        value: costBasisMethod,
-      });
-    }
-    return options;
-  }, [costBasisMethod, t]);
-
-  const { data: assetClassesTaxonomy } = useTaxonomy(isCashAccount ? "asset_classes" : null);
-  const fixedIncomeCategoryName = useMemo(() => {
-    return (
-      assetClassesTaxonomy?.categories.find(
-        (c) => !c.parentId && c.id === CASH_FIXED_INCOME_CATEGORY_ID,
-      )?.name ?? t("settings:accounts.form_cash_classification_fixed_income")
-    );
-  }, [assetClassesTaxonomy, t]);
-
   useEffect(() => {
     if (isCreditCardAccount && currentTrackingMode !== "TRANSACTIONS") {
       form.setValue("trackingMode", "TRANSACTIONS", { shouldDirty: true, shouldValidate: true });
@@ -383,75 +255,6 @@ export function AccountForm({
                 />
                 <FormField
                   control={form.control}
-                  name="group"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>
-                        {t("settings:accounts_form_group_label")}
-                        <span className="text-muted-foreground ms-1 text-xs font-normal">
-                          {t("settings:accounts.form_optional")}
-                        </span>
-                      </FormLabel>
-                      <FormControl>
-                        <Input
-                          placeholder={t("settings:accounts_form_group_placeholder")}
-                          {...field}
-                          value={field.value ?? ""}
-                        />
-                      </FormControl>
-                      <AccountFormMessage />
-                    </FormItem>
-                  )}
-                />
-                {isSynced ? (
-                  <div className="grid gap-2">
-                    <Label htmlFor="account-number-synced">
-                      {t("settings:accounts.form_account_number_label")}
-                    </Label>
-                    <Input
-                      id="account-number-synced"
-                      data-testid="account-number-input"
-                      value={defaultValues?.accountNumber ?? ""}
-                      readOnly
-                      disabled
-                      aria-describedby="account-number-synced-hint"
-                    />
-                    <p id="account-number-synced-hint" className="text-muted-foreground text-sm">
-                      {t("settings:accounts.form_account_number_synced")}
-                    </p>
-                  </div>
-                ) : (
-                  <FormField
-                    control={form.control}
-                    name="accountNumber"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>
-                          {t("settings:accounts.form_account_number_label")}
-                          <span className="text-muted-foreground ms-1 text-xs font-normal">
-                            {t("settings:accounts.form_optional")}
-                          </span>
-                        </FormLabel>
-                        <FormControl>
-                          <Input
-                            data-testid="account-number-input"
-                            autoComplete="off"
-                            spellCheck={false}
-                            {...field}
-                            value={field.value ?? ""}
-                          />
-                        </FormControl>
-                        <FormDescription>
-                          {t("settings:accounts.form_account_number_hint")}
-                        </FormDescription>
-                        <AccountFormMessage />
-                      </FormItem>
-                    )}
-                  />
-                )}
-
-                <FormField
-                  control={form.control}
                   name="accountType"
                   render={({ field }) => (
                     <FormItem className="flex flex-col">
@@ -490,40 +293,6 @@ export function AccountForm({
                     )}
                   />
                 ) : null}
-
-                {isCashAccount && (
-                  <div className="flex flex-col gap-2">
-                    <div>
-                      <label className="text-sm font-medium">
-                        {t("settings:accounts.form_cash_classification_label")}
-                      </label>
-                      <p className="text-muted-foreground text-xs">
-                        {t("settings:accounts.form_cash_classification_description")}
-                      </p>
-                    </div>
-                    <AnimatedToggleGroup
-                      size="md"
-                      aria-label={t("settings:accounts.form_cash_classification_aria")}
-                      value={getSelectableCashCategoryFromMeta(form.watch("meta"))}
-                      onValueChange={(v) => {
-                        const categoryId = v === CASH_ALLOCATION_DEFAULT_VALUE ? null : v;
-                        const updatedMeta = setCashCategoryInMeta(
-                          form.getValues("meta"),
-                          categoryId,
-                        );
-                        form.setValue("meta", updatedMeta, { shouldDirty: true });
-                      }}
-                      className="grid w-full grid-cols-2"
-                      items={[
-                        {
-                          value: CASH_ALLOCATION_DEFAULT_VALUE,
-                          label: t("settings:accounts.form_cash_classification_cash"),
-                        },
-                        { value: CASH_FIXED_INCOME_CATEGORY_ID, label: fixedIncomeCategoryName },
-                      ]}
-                    />
-                  </div>
-                )}
               </div>
             </section>
           </div>
@@ -618,64 +387,6 @@ export function AccountForm({
                     </Alert>
                   )}
                   <AccountFormMessage />
-                  {showsCostBasisMethod && (
-                    <div className="border-border border-t pt-4">
-                      <button
-                        type="button"
-                        aria-expanded={costBasisOpen}
-                        aria-controls="account-cost-basis"
-                        onClick={() => setCostBasisOpen((open) => !open)}
-                        className="flex w-full items-center justify-between gap-3 text-start"
-                      >
-                        <span className="text-sm font-medium">
-                          {t("settings:accounts.form_cost_basis_method_label")}
-                        </span>
-                        <span className="text-muted-foreground flex items-center gap-1 text-sm">
-                          {!costBasisOpen && costBasisMethod}
-                          <Icons.ChevronDown
-                            className={cn(
-                              "h-4 w-4 transition-transform",
-                              costBasisOpen && "rotate-180",
-                            )}
-                          />
-                        </span>
-                      </button>
-                      {costBasisOpen && (
-                        <div id="account-cost-basis" className="mt-2 flex flex-col gap-2">
-                          <p className="text-muted-foreground text-xs">
-                            {t("settings:accounts.form_cost_basis_method_description")}
-                          </p>
-                          <ResponsiveSelect
-                            aria-label={t("settings:accounts.form_cost_basis_method_label")}
-                            value={costBasisMethod}
-                            onValueChange={(method) => {
-                              const updatedMeta = setCostBasisMethodInMeta(
-                                form.getValues("meta"),
-                                method,
-                              );
-                              form.setValue("meta", updatedMeta, { shouldDirty: true });
-                            }}
-                            options={costBasisMethods}
-                            placeholder={t("settings:accounts.form_cost_basis_method_label")}
-                            sheetTitle={t("settings:accounts.form_cost_basis_method_label")}
-                            sheetDescription={t(
-                              "settings:accounts.form_cost_basis_method_description",
-                            )}
-                            triggerClassName="h-11"
-                          />
-                          {costBasisDescription && (
-                            <p className="text-muted-foreground text-xs">{costBasisDescription}</p>
-                          )}
-                        </div>
-                      )}
-                      {costBasisChanged && (
-                        <p className="text-muted-foreground mt-2 flex items-start gap-1.5 text-xs">
-                          <Icons.Info className="mt-px h-3.5 w-3.5 shrink-0" />
-                          {t("settings:accounts.form_cost_basis_method_changed")}
-                        </p>
-                      )}
-                    </div>
-                  )}
                 </FormItem>
               )}
             />
@@ -684,30 +395,6 @@ export function AccountForm({
                 {t("settings:accounts.form_visibility")}
               </h3>
               <div className="mt-4 grid gap-4">
-                <FormField
-                  control={form.control}
-                  name="isActive"
-                  render={({ field }) => (
-                    <FormItem className="flex items-center justify-between gap-4">
-                      <div className="min-w-0">
-                        <FormLabel className="text-sm font-normal">
-                          {t("settings:accounts.form_hide_label")}
-                          <span className="text-muted-foreground ms-1 text-xs font-normal">
-                            {t("settings:accounts.form_hide_hint")}
-                          </span>
-                        </FormLabel>
-                        <AccountFormMessage />
-                      </div>
-                      <FormControl>
-                        <Switch
-                          checked={!field.value}
-                          onCheckedChange={(checked) => field.onChange(!checked)}
-                        />
-                      </FormControl>
-                    </FormItem>
-                  )}
-                />
-
                 {defaultValues?.id && (
                   <FormField
                     control={form.control}

@@ -55,28 +55,6 @@ export function normalizeLocaleCode(language: string): string {
 }
 
 // Translation namespaces (one JSON file per namespace per locale).
-export const NAMESPACES = [
-  "common",
-  "taxonomies",
-  "dashboard",
-  "holdings",
-  "activity",
-  "performance",
-  "account",
-  "settings",
-  "goals",
-  "income",
-  "insights",
-  "asset",
-  "spending",
-  "ui",
-  "ai",
-  "allocation",
-  "onboarding",
-  "auth",
-  "health",
-  "sync",
-  "connect",
-] as const;
+export const NAMESPACES = ["common", "activity", "performance", "settings", "ui"] as const;
 
 export const DEFAULT_NAMESPACE = "common";

@@ -9,7 +9,6 @@ import {
   GainColorsRow,
   TextSizeRow,
 } from "@/components/appearance-rows";
-import { NavigationStyleSelector } from "@/components/navigation-style-selector";
 import { ThemeModeNote } from "@/components/theme-mode-note";
 import { ThemePicker } from "@/components/theme-picker";
 import { ThemeSelector } from "@/components/theme-selector";
@@ -21,26 +20,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@wealthfolio/ui/components/ui/card";
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-} from "@wealthfolio/ui/components/ui/form";
-import { Switch } from "@wealthfolio/ui/components/ui/switch";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemSeparator,
-  ItemTitle,
-} from "@wealthfolio/ui/components/ui/item";
-import { usePlatform } from "@/hooks/use-platform";
+import { Form, FormField } from "@wealthfolio/ui/components/ui/form";
+import { ItemSeparator } from "@wealthfolio/ui/components/ui/item";
 import { useSettingsContext } from "@/lib/settings-provider";
 import { requiredError } from "@/lib/zod-errors";
-import { useNavigationMode } from "@/pages/layouts/navigation/navigation-mode-context";
 import { themeSelectionUpdate } from "@/themes/selection";
 import { isThemeId, resolveThemeId, themes } from "@/themes/themes";
 
@@ -53,8 +36,6 @@ interface AppearanceFormValues {
 export function AppearanceForm() {
   const { t } = useTranslation();
   const { settings, updateSettings } = useSettingsContext();
-  const { isMobile, isMacOS, isTauri } = usePlatform();
-  const { mode: navigationMode, setMode: setNavigationMode } = useNavigationMode();
   const appearanceFormSchema = z.object({
     theme: z.enum(["light", "dark", "system"], {
       error: requiredError(t("settings:appearance_theme_required")),
@@ -168,60 +149,6 @@ export function AppearanceForm() {
             />
           </CardContent>
         </Card>
-
-        {!isMobile && (
-          <Card>
-            <CardHeader>
-              <CardTitle role="heading" aria-level={2} className="text-lg">
-                {t("settings:appearance_navigation_title")}
-              </CardTitle>
-              <CardDescription>{t("settings:appearance_navigation_description")}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {/* The same grid, card width and about the same height as the themes above. */}
-              <NavigationStyleSelector
-                value={navigationMode}
-                onChange={setNavigationMode}
-                className="sm:gap-3 lg:grid-cols-4"
-                compact
-              />
-              {isTauri && !isMacOS && (
-                <>
-                  <ItemSeparator className="mt-4" />
-                  <FormField
-                    control={form.control}
-                    name="menuBarVisible"
-                    render={({ field }) => (
-                      <FormItem>
-                        <Item size="sm" className="px-0 pb-0">
-                          <ItemContent>
-                            <ItemTitle>
-                              <FormLabel>{t("settings:appearance_menu_bar")}</FormLabel>
-                            </ItemTitle>
-                            <FormDescription>
-                              {t("settings:appearance_menu_bar_description")}
-                            </FormDescription>
-                          </ItemContent>
-                          <ItemActions>
-                            <FormControl>
-                              <Switch
-                                checked={field.value}
-                                onCheckedChange={(value) => {
-                                  field.onChange(value);
-                                  handlePartialUpdate({ menuBarVisible: value });
-                                }}
-                              />
-                            </FormControl>
-                          </ItemActions>
-                        </Item>
-                      </FormItem>
-                    )}
-                  />
-                </>
-              )}
-            </CardContent>
-          </Card>
-        )}
       </div>
     </Form>
   );

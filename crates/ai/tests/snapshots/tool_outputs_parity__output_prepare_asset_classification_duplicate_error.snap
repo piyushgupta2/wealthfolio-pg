@@ -1,8 +1,0 @@
----
-source: crates/ai/tests/tool_outputs_parity.rs
-assertion_line: 731
-expression: result
----
-{
-  "err": "Duplicate category ID 'equity'"
-}
