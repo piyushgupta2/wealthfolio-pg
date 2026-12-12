@@ -40,6 +40,19 @@ def test_intraday_rate_after_publication_survives_utc_date_boundary():
     assert live_rate(points, "INR", "USD", "2024-05-07", published) == (None, None)
 
 
+def test_simultaneous_manual_fx_quotes_are_consistent_in_both_directions():
+    observed = datetime(2024, 5, 6, 12, tzinfo=timezone.utc)
+    day = observed.date().isoformat()
+    common = {"day": day, "observed_at": observed, "source": "manual"}
+    points = {
+        "fx:INR-USD": common | {"value": "0.0125"},
+        "fx:USD-INR": common | {"value": "100"},
+    }
+    to_inr, _ = live_rate(points, "INR", "USD", day)
+    to_usd, _ = live_rate(points, "USD", "INR", day)
+    assert to_inr * to_usd == Decimal("1")
+
+
 def test_net_worth_totals_preserve_missing_and_standalone_values():
     accounts = [
         {"account_id": "a", "summary": {"net_worth": "100.12", "transit": {}, "status": []}},
@@ -133,6 +146,63 @@ def test_return_math_and_missing_flow():
     assert gain_gap[202] in downsample(gain_gap)
 
 
+def test_unfunded_days_do_not_report_a_measured_return():
+    rows = [Day(date(2024, 5, 6)), Day(date(2024, 5, 7))]
+    result = measure(rows)
+    assert result["twr"] is None
+    assert "insufficient_funded_closes" in result["notes"]
+
+
+def test_inception_return_includes_first_funded_day_and_fractional_capital(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-funded-" + uuid4().hex[:7])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", ORIGIN)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
+        def api(method, path, payload=None, status=200, **params):
+            response = http.request(method, "/api/v1" + path, headers=HEADERS, json=payload, params=params)
+            assert response.status_code == status, response.text
+            return response.json() if response.content else None
+
+        start, end = "2024-05-06", "2024-05-07"
+        api("PUT", "/settings", {"baseCurrency": "USD", "timezone": "UTC"})
+        account = api("POST", "/accounts", {
+            "id": str(uuid4()), "name": "Fractional portfolio", "accountType": "SECURITIES",
+            "currency": "USD", "trackingMode": "TRANSACTIONS",
+        }, 201)["id"]
+        asset = api("POST", "/assets", {"symbol": "FUND", "kind": "ETF", "currency": "USD"})["id"]
+        activity = {"accountId": account, "activityDate": start, "currency": "USD"}
+        api("POST", "/activities", activity | {"operationId": str(uuid4()), "activityType": "DEPOSIT",
+                                               "amount": "0.5"}, 201)
+        api("POST", "/activities", activity | {"operationId": str(uuid4()), "activityType": "BUY",
+                                               "assetId": asset, "quantity": "1", "unitPrice": "0.5"}, 201)
+        api("PUT", f"/dashboard/views/{uuid4()}", {"name": "First funded interval",
+                                                   "accounts": [account], "benchmark": asset})
+        for day, mark in [("2024-05-05", "0.5"), (start, "0.6"), (end, "0.66")]:
+            api("PUT", "/market-data/override", {"key": f"price:{asset}", "day": day, "value": mark}, 204)
+
+        version = rebuild(app.state.store, date.fromisoformat(end))["version"]
+        performance = api("GET", "/dashboard/performance", version=version,
+                          start=start, end=end, accountId=account, benchmark=asset)
+        assert performance["netFlows"] == "0.5" and performance["gain"] == "0.16"
+        assert performance["twr"] == "0.32"
+        assert performance["benchmarkReturn"] == "0.32"
+        assert [(point["day"], point["twr"]) for point in performance["series"]][-2:] == [
+            (start, "0.2"), (end, "0.32"),
+        ]
+        api("DELETE", "/market-data/override", status=204, key=f"price:{asset}", day="2024-05-05")
+        missing_version = rebuild(app.state.store, date.fromisoformat(end))["version"]
+        missing = api("GET", "/dashboard/performance", version=missing_version,
+                      start=start, end=end, accountId=account, benchmark=asset)
+        assert missing["benchmarkReturn"] is None
+        assert "benchmark_requires_published_prices" in missing["notes"]
+        pinned = api("GET", "/dashboard/performance", version=version,
+                     start=start, end=end, accountId=account, benchmark=asset)
+        assert pinned["benchmarkReturn"] == "0.32"
+
+
 def test_cumulative_gain_keeps_missing_flows_unavailable():
     rows = [
         Day(date(2024, 1, 1), Decimal(100)),
@@ -161,6 +231,90 @@ def test_annualized_money_weighted_uses_actual_cash_flow_dates():
     assert annualized_money_weighted(rows) is None
 
 
+def test_money_weighted_return_rejects_multiple_positive_roots():
+    # The cash flows form 2z³ - 7z² + 7z - 2, with growth roots ½, 1 and 2.
+    rows = [
+        Day(date(2024, 5, 6), Decimal("2")),
+        Day(date(2024, 5, 7), Decimal("1"), outflow=Decimal("7")),
+        Day(date(2024, 5, 8), Decimal("1")),
+        Day(date(2024, 5, 9), Decimal("2"), inflow=Decimal("7")),
+    ]
+    stats = measure(rows)
+    assert stats["gain"] == "0"
+    assert stats["mwr"] is None
+    assert "money_weighted_return_unavailable" in stats["notes"]
+
+
+def test_money_weighted_return_can_prove_uniqueness_with_alternating_cash_flows():
+    # (4z - 5)(z² - z + 2) has the single positive root 5/4.
+    rows = [
+        Day(date(2024, 5, 6), Decimal("4")),
+        Day(date(2024, 5, 7), Decimal("1"), outflow=Decimal("9")),
+        Day(date(2024, 5, 8), Decimal("1")),
+        Day(date(2024, 5, 9), Decimal("10"), inflow=Decimal("13")),
+    ]
+    assert Decimal(measure(rows)["mwr"]).quantize(Decimal(".000001")) == Decimal(".953125")
+
+
+def test_annualized_return_can_prove_uniqueness_with_alternating_cash_flows():
+    origin = date(2023, 1, 1)
+    rows = [
+        Day(origin, Decimal("10")),
+        Day(origin + timedelta(days=365), Decimal("1"), outflow=Decimal("13")),
+        Day(origin + timedelta(days=730), Decimal("1"), inflow=Decimal("9")),
+        Day(origin + timedelta(days=1095), Decimal("4")),
+    ]
+    assert annualized_money_weighted(rows).quantize(Decimal(".000001")) == Decimal("-.2")
+
+
+def test_money_weighted_return_combines_cash_flows_with_the_same_timing():
+    rows = [
+        Day(date(2024, 5, 6), Decimal("100")),
+        Day(date(2024, 5, 7), Decimal("70"), outflow=Decimal("30")),
+        Day(date(2024, 5, 8), Decimal("120"), inflow=Decimal("30")),
+    ]
+    assert measure(rows)["mwr"] == "0.2"
+
+
+def test_dashboard_reports_ambiguous_money_weighted_return_as_unavailable(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-mwr-" + uuid4().hex[:7])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", ORIGIN)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
+        def api(method, path, payload=None, status=200, **params):
+            response = http.request(method, "/api/v1" + path, headers=HEADERS, json=payload, params=params)
+            assert response.status_code == status, response.text
+            return response.json() if response.content else None
+
+        api("PUT", "/settings", {"baseCurrency": "USD", "timezone": "UTC"})
+        account = api("POST", "/accounts", {
+            "id": str(uuid4()), "name": "Alternating flows", "accountType": "SECURITIES",
+            "currency": "USD", "trackingMode": "TRANSACTIONS",
+        }, 201)["id"]
+        asset = api("POST", "/assets", {"symbol": "FUND", "kind": "ETF", "currency": "USD"})["id"]
+        for day, action, amount in [
+            ("2024-05-05", "DEPOSIT", "2"), ("2024-05-05", "BUY", "2"),
+            ("2024-05-07", "SELL", "8"), ("2024-05-07", "WITHDRAWAL", "7"),
+            ("2024-05-09", "DEPOSIT", "7"), ("2024-05-09", "BUY", "8"),
+        ]:
+            fields = {"assetId": asset, "quantity": "1", "unitPrice": amount} if action in {"BUY", "SELL"} else {"amount": amount}
+            api("POST", "/activities", fields | {"accountId": account, "activityDate": day,
+                                                 "activityType": action, "currency": "USD",
+                                                 "operationId": str(uuid4())}, 201)
+        end = "2024-05-09"
+        api("PUT", "/market-data/override", {"key": f"price:{asset}", "day": "2024-05-05", "value": "2"}, 204)
+        version = rebuild(app.state.store, date.fromisoformat(end))["version"]
+        stats = api("GET", "/dashboard/performance", version=version, start="2024-05-06",
+                    end=end, accountId=account, includeXirr="true")
+        assert [row["netWorth"] for row in stats["series"]] == ["2", "1", "1", "2"]
+        assert stats["netFlows"] == stats["gain"] == "0"
+        assert stats["mwr"] is None and stats["xirr"] is None
+        assert "money_weighted_return_unavailable" in stats["notes"]
+
+
 def test_pinned_dashboard_saved_benchmark_transfer_and_event_fx(monkeypatch):
     if not os.getenv("FIRESTORE_EMULATOR_HOST"):
         pytest.skip("Run with a local Firestore emulator.")
@@ -174,7 +328,7 @@ def test_pinned_dashboard_saved_benchmark_transfer_and_event_fx(monkeypatch):
             assert r.status_code == status, r.text
             return r.json() if r.content else None
 
-        start, end = "2024-05-06", "2024-05-08"
+        start, end = "2024-05-01", "2024-05-08"
         api("PUT", "/settings", {"baseCurrency": "USD", "timezone": "UTC"})
 
         def account(name, currency="USD"):
@@ -205,12 +359,17 @@ def test_pinned_dashboard_saved_benchmark_transfer_and_event_fx(monkeypatch):
         for key, first, last in (("fx:USD-INR", "100", "50"), ("price:" + asset, "100", "110")):
             for day, value in ((start, first), (end, last)):
                 api("PUT", "/market-data/override", {"key": key, "day": day, "value": value}, 204)
+        api("PUT", "/market-data/override", {"key": "price:" + asset, "day": "2024-04-30", "value": "80"}, 204)
         version = rebuild(store, date.fromisoformat(end))["version"]
         common = [("version", version), ("start", start), ("end", end)]
         selected = [("accountId", sender), ("accountId", receiver)]
         pair = api("GET", "/dashboard/performance", params=common + selected + [("benchmark", asset)])
         assert [row["netWorth"] for row in pair["series"]][-3:] == ["100", "100", "100"]
-        assert pair["gain"] == "0" and pair["twr"] == "0" and pair["benchmarkReturn"] == "0.1"
+        assert pair["gain"] == "0" and pair["twr"] == "0" and pair["benchmarkReturn"] == "0.375"
+        subperiod = api("GET", "/dashboard/performance", params=[
+            ("version", version), ("start", "2024-05-07"), ("end", end), *selected, ("benchmark", asset),
+        ])
+        assert subperiod["benchmarkReturn"] == "0.1"
         assert pair["series"][-1]["gain"] == "0"
         assert pair["xirr"] is None
         annualized = api("GET", "/dashboard/performance", params=common + selected + [("includeXirr", "true")])
@@ -264,7 +423,7 @@ def test_pinned_dashboard_saved_benchmark_transfer_and_event_fx(monkeypatch):
         latest = rebuild(store, date.fromisoformat(end))["version"]
         assert latest != version
         again = api("GET", "/dashboard/performance", params=common + selected + [("benchmark", asset)])
-        assert again["version"] == version and again["benchmarkReturn"] == "0.1"
+        assert again["version"] == version and again["benchmarkReturn"] == "0.375"
         pinned = api("GET", "/dashboard/performance", params=common + selected + [("currency", "INR")])
         assert pinned["gain"] == "-5000"
         # Older versions without display-rate documents stay readable in their

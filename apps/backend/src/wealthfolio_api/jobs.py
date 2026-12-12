@@ -21,10 +21,9 @@ class Job:
         return {key: state[key] for key in ("state", "updated_at", "completed", "failed", "sources") if key in state}
 
     def reserve(self, *, queue=False, seconds=180):
-        now = datetime.now(UTC)
-
         def apply(tx):
             state = self.ref.get(transaction=tx, **READ_OPTIONS).to_dict() or {}
+            now = datetime.now(UTC)
             active = state.get("state") in {"queued", "running"} and state.get("expires_at", now) > now
             if active and (queue or state["state"] == "running"):
                 return None
@@ -50,11 +49,12 @@ class Job:
         def apply(tx):
             state = self.ref.get(transaction=tx, **READ_OPTIONS).to_dict() or {}
             expected = "queued" if dispatch_failed else "running"
-            if state.get("token") == token and state.get("state") == expected:
+            now = datetime.now(UTC)
+            if state.get("token") == token and state.get("state") == expected and state["expires_at"] > now:
                 tx.update(self.ref, {
                     "state": "failed" if failed and not completed else "partial" if failed else "complete",
                     "completed": completed, "failed": failed, "sources": sources or {},
-                    "updated_at": datetime.now(UTC),
+                    "updated_at": now,
                 })
 
         in_transaction(self.store.client, apply)

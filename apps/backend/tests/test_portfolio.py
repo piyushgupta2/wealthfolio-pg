@@ -86,6 +86,18 @@ def test_projection_isolation_and_lots(monkeypatch, tmp_path):
         with pytest.raises(LedgerError, match="inputs changed"):
             rebuild(store, as_of, before_publish=concurrent_change)
         assert http.get("/api/v1/portfolio/snapshot").json()["version"] == version
+        assert http.get("/api/v1/portfolio/status").json()["state"] == "failed"
+
+        def expire_claim():
+            ProjectionStore(store).job.ref.update({
+                "expires_at": datetime.now(timezone.utc) - timedelta(seconds=1),
+            })
+
+        with pytest.raises(LedgerError, match="claim has expired"):
+            rebuild(store, as_of, before_publish=expire_claim)
+        assert http.get("/api/v1/portfolio/snapshot").json()["version"] == version
+        assert http.get("/api/v1/portfolio/status").json()["state"] == "expired"
+
         newer = rebuild(store, as_of)["version"]
         assert newer != version
         assert http.get("/api/v1/portfolio/snapshot", params={"version": version}).json()["accounts"][0]["summary"]["netWorth"] == "103"

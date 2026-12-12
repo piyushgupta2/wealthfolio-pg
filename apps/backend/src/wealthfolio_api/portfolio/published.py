@@ -53,7 +53,8 @@ def display_rates(store, ref, start, end, base, target):
 
 
 def benchmark_return(store, ref, key, start, end):
-    refs = [ref.collection("benchmarkMonths").document(digest([key, month])) for month in months(start, end)]
+    endpoints = {day.isoformat()[:7] for day in (start, end)}
+    refs = [ref.collection("benchmarkMonths").document(digest([key, month])) for month in endpoints]
     values = {row["day"]: number(row["value"]) for bucket in store._many(refs).values() if bucket
               for row in bucket["rows"]}
     first, last = values.get(start.isoformat()), values.get(end.isoformat())

@@ -182,6 +182,11 @@ def create_app(config: AccessConfig | None = None, dist: Path = DIST) -> FastAPI
                 return error(422, "invalid_cursor", "The cursor is invalid for this account list.")
         return request.app.state.store.account_page(archived, after)
 
+    @app.get(API + "/accounts/{account_id}", response_model=Account,
+             responses={404: {"description": "Account not found"}})
+    def get_account(request: Request, account_id: UUID):
+        return request.app.state.store.get_account(account_id)
+
     @app.post(API + "/accounts", response_model=Account, status_code=201, responses={200: {"model": Account}})
     def create_account(request: Request, response: Response, data: CreateAccount):
         account, created = request.app.state.store.create_account(data)

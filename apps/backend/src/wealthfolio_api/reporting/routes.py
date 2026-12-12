@@ -20,7 +20,7 @@ from ..performance import Day, downsample, measure
 from ..portfolio.limits import MAX_ACCOUNTS
 from ..portfolio.projections import ProjectionStore
 from ..portfolio.published import benchmark_return, display_rates, history, overview_inputs, select_accounts
-from ..portfolio.valuation import allocation_data, live_rate, net_worth_totals, point_is_current, total_or_unknown
+from ..portfolio.valuation import allocation_data, live_fx_point, live_rate, net_worth_totals, point_is_current, total_or_unknown
 from ..store import READ_OPTIONS, in_transaction
 from .schemas import (
     Intraday, IntradayPoint, Overview, Performance, PortfolioPosition, PortfolioPositions,
@@ -97,7 +97,7 @@ def performance(request: Request, version: Token, start: date, end: date,
         elif benchmark:
             if not document_id(benchmark):
                 raise LedgerError(422, "Choose a valid benchmark.")
-            stats["benchmark_return"] = benchmark_return(store, ref, benchmark, start, end)
+            stats["benchmark_return"] = benchmark_return(store, ref, benchmark, rows[0].day, end)
             if stats["benchmark_return"] is None:
                 stats["notes"].append("benchmark_requires_published_prices")
     return Performance(version=ref.id, base_currency=info["base_currency"], display_currency=target,
@@ -173,9 +173,7 @@ def source_freshness(accounts, holdings, points, base, as_of, target=None, *, no
                 statuses[group].append("unknown")
             seen.add(key)
     for currency in currencies:
-        direct = points.get(f"fx:{base}-{currency}")
-        inverse = points.get(f"fx:{currency}-{base}")
-        point = direct if point_is_current(direct, as_of, published_at) else inverse or direct
+        _, point = live_fx_point(points, base, currency, as_of, published_at)
         groups["fx"].append(point)
     summaries = []
     for kind, values in groups.items():

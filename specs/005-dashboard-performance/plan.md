@@ -18,9 +18,17 @@ need one rebuild to provide dated flows and monthly income.
 The selected period's net gain deducts external flows. The daily time-weighted
 chain adds inflows to opening capital and adds outflows to closing value.
 The bounded money-weighted calculation solves the same dated-flow convention.
-Since-inception reporting includes the first business day's facts. Saved views
-store an account set and an optional price benchmark. Benchmark values are
-staged with the rest of the version and represent price movement. The result
+Period and annualized returns require a unique positive growth root. A single
+coefficient sign change establishes uniqueness directly. When more sign changes
+are present, SymPy isolates the roots of the exact rational polynomial up to
+degree 256 after reducing equally spaced dates. The API reports an unavailable
+return when it cannot establish uniqueness within that budget.
+Since-inception reporting includes the first funded day's return. Saved views
+store an account set and an optional price benchmark. The benchmark measures
+price movement over the same opening and closing dates as the portfolio.
+An inception comparison uses the close before the first replay day. The
+publication stages that close alongside the benchmark history. When an
+endpoint price is missing, the benchmark return is unavailable. The result
 does not reinvest dividends. [Existing time-weighted method](https://github.com/piyushgupta2/wealthfolio-pg/blob/b48127f6d1e19f5cae222faf9698cfe4ac6904ea/crates/portfolio-engine/src/measure/twr.rs)
 · [Existing money-weighted method](https://github.com/piyushgupta2/wealthfolio-pg/blob/b48127f6d1e19f5cae222faf9698cfe4ac6904ea/crates/portfolio-engine/src/measure/money_weighted.rs)
 

@@ -1,7 +1,24 @@
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from ..ledger_models import exact_value
+
+
+def preferred_fx_point(candidates):
+    """Prefer the newest effective date and give manual observations priority within that date.
+
+    Use the pair key to break exact ties consistently in both conversion directions.
+    """
+    return max(
+        ((key, point) for key, point in candidates if point),
+        key=lambda item: (
+            item[1]["day"],
+            item[1].get("source") == "manual",
+            item[1].get("observed_at") or datetime.min.replace(tzinfo=timezone.utc),
+            item[0],
+        ),
+        default=(None, None),
+    )
 
 
 def market_value(value):

@@ -1,6 +1,7 @@
 from datetime import date
 
 from ..holdings import ONE, ZERO, number, scalar
+from ..market_data.observations import preferred_fx_point
 from ..performance import Day
 
 
@@ -15,16 +16,23 @@ def point_is_current(point, as_of, published_at=None):
     )
 
 
+def live_fx_point(points, base, currency, as_of, published_at=None):
+    """Choose a current rate when available and retain stale provenance for Data health."""
+    candidates = [(key, points.get(key)) for key in (f"fx:{base}-{currency}", f"fx:{currency}-{base}")]
+    current = [item for item in candidates if point_is_current(item[1], as_of, published_at)]
+    return preferred_fx_point(current or candidates)
+
+
 def live_rate(points, base, currency, as_of, published_at=None):
     if currency == base:
         return ONE, None
     if not currency:
         return None, None
-    point = points.get(f"fx:{base}-{currency}")
-    if point_is_current(point, as_of, published_at):
-        return ONE / number(point["value"]), point["observed_at"]
-    point = points.get(f"fx:{currency}-{base}")
-    return (number(point["value"]), point["observed_at"]) if point_is_current(point, as_of, published_at) else (None, None)
+    key, point = live_fx_point(points, base, currency, as_of, published_at)
+    if not point_is_current(point, as_of, published_at):
+        return None, None
+    rate = number(point["value"])
+    return (ONE / rate if key == f"fx:{base}-{currency}" else rate), point.get("observed_at")
 
 
 def total_or_unknown(values):

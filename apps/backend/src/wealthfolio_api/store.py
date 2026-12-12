@@ -58,6 +58,12 @@ class WorkspaceStore:
         next_cursor = f"{int(archived)}:{records[PAGE_SIZE - 1].id}" if len(records) > PAGE_SIZE else None
         return AccountPage(items=[to_account(record) for record in records[:PAGE_SIZE]], next_cursor=next_cursor)
 
+    def get_account(self, account_id: UUID) -> Account:
+        record = self.accounts.document(str(account_id)).get(**READ_OPTIONS)
+        if not record.exists:
+            raise AccountMissing()
+        return to_account(record)
+
     def create_account(self, data: CreateAccount) -> tuple[Account, bool]:
         ref = self.accounts.document(str(data.id))
         fields = data.model_dump(exclude={"id"})

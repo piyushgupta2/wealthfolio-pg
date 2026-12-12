@@ -18,6 +18,19 @@ from .projections import ProjectionStore
 UTC = timezone.utc
 
 
+def benchmark_row(prices, asset, currency, day):
+    price, _ = prices.get(f"price:{asset}", day)
+    rate, _ = prices.fx(currency, day)
+    return {"day": day.isoformat(), "value": scalar(price * rate) if rate and price else None}
+
+
+def stage_benchmarks(projection, token, month, comparisons):
+    return projection.stage(token, "benchmarkMonths", (
+        (digest([benchmark, month]), {"benchmark": benchmark, "month": month, "rows": rows})
+        for benchmark, rows in comparisons.items()
+    ))
+
+
 def rebuild(store, end, *, before_publish=None):
     projection = ProjectionStore(store)
     token = projection.job.reserve(seconds=1800)
@@ -48,13 +61,24 @@ def rebuild(store, end, *, before_publish=None):
         staged = 1
         with localcontext() as context:
             context.prec = PRECISION
+            opening_month, opening_rows = None, {}
+            if benchmarks and start > date.min:
+                opening_day = start - timedelta(days=1)
+                opening_month = opening_day.isoformat()[:7]
+                opening_prices = MonthPrices(market, opening_day, opening_day, base, {})
+                opening_rows = {
+                    benchmark: [benchmark_row(opening_prices, benchmark, assets[benchmark].get("currency"), opening_day)]
+                    for benchmark in benchmarks
+                }
+                if opening_month != start.isoformat()[:7]:
+                    staged += stage_benchmarks(projection, token, opening_month, opening_rows)
             for month in months(start, end):
                 first = max(start, date.fromisoformat(month + "-01"))
                 end_of_month = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
                 last = min(end, end_of_month)
                 prices = MonthPrices(market, first, last, base, carried_prices)
                 values = defaultdict(list)
-                comparisons = defaultdict(list)
+                comparisons = defaultdict(list, opening_rows if month == opening_month else {})
                 standalones = {}
                 display_rates = {}
                 day = first
@@ -111,20 +135,16 @@ def rebuild(store, end, *, before_publish=None):
                         if day == end:
                             positions_by_account[account_id] = holdings
                     for benchmark in benchmarks:
-                        price, _ = prices.get(f"price:{benchmark}", day)
-                        rate, _ = prices.fx(assets[benchmark].get("currency"), day)
-                        comparisons[benchmark].append({"day": day.isoformat(),
-                                                       "value": scalar(price * rate) if rate and price else None})
+                        comparisons[benchmark].append(benchmark_row(
+                            prices, benchmark, assets[benchmark].get("currency"), day,
+                        ))
                     if balances.rows:
                         standalones[day.isoformat()] = balances.value(day, prices)
                     day += timedelta(days=1)
                 if standalones:
                     staged += projection.stage(token, "balanceMonths", [(month, {"values": standalones})])
                 staged += projection.stage(token, "displayFxMonths", [(month, {"values": display_rates})])
-                staged += projection.stage(token, "benchmarkMonths", (
-                    (digest([benchmark, month]), {"benchmark": benchmark, "month": month, "rows": rows})
-                    for benchmark, rows in comparisons.items()
-                ))
+                staged += stage_benchmarks(projection, token, month, comparisons)
                 staged += projection.stage(token, "valuationMonths", (
                     (digest([account_id, month]), {"account_id": account_id, "month": month, "rows": rows})
                     for account_id, rows in values.items()

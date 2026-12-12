@@ -6,6 +6,7 @@ from google.cloud.firestore_v1.base_query import FieldFilter
 
 from ..holdings import ONE, ZERO, metadata, number
 from ..ledger import LedgerError, day_start
+from ..market_data.observations import preferred_fx_point
 from ..models import SUPPORTED_CURRENCIES
 from ..store import READ_OPTIONS
 from .limits import MAX_ACCOUNTS, MAX_ASSETS, PAGE
@@ -106,10 +107,13 @@ class MonthPrices:
             return ONE, False
         if currency not in SUPPORTED_CURRENCIES:
             return None, False
-        forward, carried = self.get(f"fx:{self.base}-{currency}", day)
-        if forward:
-            return ONE / forward, carried
-        return self.get(f"fx:{currency}-{self.base}", day)
+        forward = f"fx:{self.base}-{currency}"
+        inverse = f"fx:{currency}-{self.base}"
+        key, point = preferred_fx_point((pair, self.point(pair, day)) for pair in (forward, inverse))
+        if point is None:
+            return None, False
+        rate = number(point["value"])
+        return (ONE / rate if key == forward else rate), point["day"] != day.isoformat()
 
     def sum_fx(self, amounts, day, quality):
         total = ZERO

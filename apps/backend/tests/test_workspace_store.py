@@ -37,10 +37,15 @@ def test_workspace_writes_use_the_emulator_and_protect_dependents(emulator_app):
     account_url = f"{accounts_url}/{payload['id']}"
     assert http.get(accounts_url).json() == {"items": [], "nextCursor": None}
     assert http.get(settings_url).json() == {"baseCurrency": None, "timezone": None}
+    missing = http.get(account_url)
+    assert missing.status_code == 404
+    assert missing.json()["code"] == "account_not_found"
+    assert http.get(accounts_url + "/invalid").status_code == 422
     assert not workspace.get().exists
 
     created = http.post(accounts_url, json=payload, headers=HEADERS)
     assert created.status_code == 201, created.text
+    assert http.get(account_url).json() == created.json()
     assert http.post(accounts_url, json=payload, headers=HEADERS).status_code == 200
     assert workspace.get().get("input_revision") == 1
 
@@ -55,6 +60,7 @@ def test_workspace_writes_use_the_emulator_and_protect_dependents(emulator_app):
         account_url + "/archive", json={"isArchived": True}, headers=HEADERS,
     ).json()["isArchived"] is True
     assert http.get(accounts_url).json()["items"] == []
+    assert http.get(account_url).json() == created.json() | {"isArchived": True}
     assert http.get(accounts_url + "?archived=true").json()["items"][0]["id"] == payload["id"]
     assert http.put(
         account_url + "/archive", json={"isArchived": False}, headers=HEADERS,
@@ -81,4 +87,5 @@ def test_workspace_writes_use_the_emulator_and_protect_dependents(emulator_app):
     assert http.delete(account_url + "?confirmed=true", headers=HEADERS).status_code == 204
     assert http.delete(account_url + "?confirmed=true", headers=HEADERS).status_code == 204
     assert not http.get(accounts_url).json()["items"]
+    assert http.get(account_url).status_code == 404
     assert workspace.get().get("input_revision") == 5

@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal, DecimalException, InvalidOperation, localcontext
 
 from .holdings import ONE, ZERO, number, scalar
+from .return_roots import has_unique_positive_root
 
 
 @dataclass
@@ -49,25 +50,31 @@ def money_weighted(days):
     span = (last.day - first.day).days
     if span < 1 or first.net_worth is None or last.net_worth is None or last.net_worth < ZERO:
         return None
-    terms = [(ONE, first.net_worth)] if first.net_worth else []
+    coefficients = {span: first.net_worth, 0: -last.net_worth}
     for day in days[1:]:
-        remaining = Decimal((last.day - day.day).days) / span
+        remaining = (last.day - day.day).days
         if day.inflow:
-            terms.append((remaining + ONE / span, day.inflow))
+            coefficients[remaining + 1] = coefficients.get(remaining + 1, ZERO) + day.inflow
         if day.outflow:
-            terms.append((remaining, -day.outflow))
+            coefficients[remaining] = coefficients.get(remaining, ZERO) - day.outflow
+    terms = sorted((power, value) for power, value in coefficients.items() if value)
     if not any(amount > ZERO for _, amount in terms):
         return None
-    if last.net_worth == ZERO and all(amount >= ZERO for _, amount in terms):
+    if last.net_worth == ZERO and all(amount > ZERO for _, amount in terms):
         return -ONE
-    if len(terms) == 1 and terms[0][0] == ONE:
-        return last.net_worth / terms[0][1] - ONE
-    # Bounded root in log-growth space. Return unavailable for an unbracketed or
-    # locally non-increasing cash schedule.
+    if not has_unique_positive_root(terms):
+        return None
+    if len(terms) == 2 and terms[0][0] == 0 and terms[1][0] == span and terms[1][1] > ZERO:
+        return -terms[0][1] / terms[1][1] - ONE
+    if sum((value for _, value in terms), ZERO) == ZERO:
+        return ZERO
+
     with localcontext() as context:
         context.prec = 34
+        exponents = [(Decimal(power) / span, value) for power, value in terms]
+
         def residual(log):
-            return sum((amount * (log * exponent).exp() for exponent, amount in terms), ZERO) - last.net_worth
+            return sum((amount * (log * exponent).exp() for exponent, amount in exponents), ZERO)
 
         low, high = Decimal(-16), Decimal(16)
         if residual(low) > ZERO or residual(high) < ZERO:
@@ -78,11 +85,7 @@ def money_weighted(days):
                 high = middle
             else:
                 low = middle
-        log = (low + high) / 2
-        result = log.exp() - ONE
-        if residual(log + Decimal("0.000001")) <= residual(log - Decimal("0.000001")):
-            return None
-        return result
+        return ((low + high) / 2).exp() - ONE
 
 
 def annualized_money_weighted(days):
@@ -100,16 +103,16 @@ def annualized_money_weighted(days):
         return -ONE
     if len(terms) < 2 or terms[0][1] >= ZERO or terms[-1][1] <= ZERO:
         return None
-    signs = [value > ZERO for _, value in terms]
-    if sum(a != b for a, b in zip(signs, signs[1:])) != 1:
-        return None
     origin = terms[0][0]
+    cash_flows = [((day - origin).days, value) for day, value in terms]
+    if not has_unique_positive_root(cash_flows):
+        return None
     with localcontext() as context:
         context.prec = 34
 
         def present_value(log_rate):
-            return sum((value * (-log_rate * Decimal((day - origin).days) / 365).exp()
-                        for day, value in terms), ZERO)
+            return sum((value * (-log_rate * Decimal(days) / 365).exp()
+                        for days, value in cash_flows), ZERO)
 
         low, high = Decimal(-16), Decimal(16)
         try:
@@ -166,17 +169,14 @@ def measure(days, *, sample=True, include_xirr=False):
             valid = False
         elif not after.available:
             valid = False
-        elif (started or prev > ZERO) and (prev < ZERO or current < ZERO):
-            notes.add("negative_return_base")
-            valid = False
-        elif prev > ZERO:
-            denominator = prev + after.inflow
-            numerator = current + after.outflow
-            if numerator < ZERO:
+        elif prev < ZERO or current < ZERO:
+            if started or prev > ZERO or after.inflow > ZERO:
                 notes.add("negative_return_base")
                 valid = False
-            elif valid and denominator >= ONE:
-                factor *= numerator / denominator
+        elif valid:
+            opening_capital = prev + after.inflow
+            if opening_capital > ZERO:
+                factor *= (current + after.outflow) / opening_capital
                 started = True
         series.append({"day": after.day, "net_worth": scalar(current), "gain": scalar(cumulative_gain),
                        "twr": scalar(factor - ONE) if started and valid else None})
