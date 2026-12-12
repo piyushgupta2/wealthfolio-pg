@@ -1,6 +1,7 @@
 """Build, stage and publish authoritative Wave 4 portfolio projections."""
 
 from collections import defaultdict
+from bisect import bisect_right
 from datetime import date, datetime, timedelta, timezone
 from decimal import localcontext
 from itertools import groupby, islice
@@ -95,6 +96,10 @@ class MonthPrices:
         self.points = {}
 
     def get(self, key, day):
+        point = self.point(key, day)
+        return (number(point["value"]), point["day"] != day.isoformat()) if point else (None, False)
+
+    def point(self, key, day):
         if key not in self.points:
             lookback = date.fromordinal(max(1, self.first.toordinal() - 31))
             previous, last = self.carry.get(key, (None, None))
@@ -106,8 +111,8 @@ class MonthPrices:
             self.carry[key] = (self.last, values[-1] if values else None)
         for row in reversed(self.points[key]):
             if row["day"] <= day.isoformat():
-                return number(row["value"]), row["day"] != day.isoformat()
-        return None, False
+                return row
+        return None
 
     def fx(self, currency, day):
         if currency == self.base:
@@ -171,7 +176,9 @@ def value_account(state, assets, prices, day):
         asset = assets.get(asset_id, {})
         quantity = sum((lot.quantity for lot in lots), ZERO)
         value = None
-        price, carried = (None, False) if asset.get("alternative") else prices.get(f"price:{asset_id}", day)
+        point = None if asset.get("alternative") else prices.point(f"price:{asset_id}", day)
+        price = number(point["value"]) if point else None
+        carried = bool(point and point["day"] != day.isoformat())
         if not asset.get("alternative"):
             if price is None or not asset.get("currency"):
                 quality.add("missing_price")
@@ -186,6 +193,7 @@ def value_account(state, assets, prices, day):
             "asset_id": asset_id, "symbol": asset.get("symbol", asset_id), "quantity": scalar(quantity),
             "name": asset.get("name") or (asset.get("legacy") or {}).get("record", {}).get("name"),
             "venue": asset.get("venue"), "unit_price": scalar(price),
+            "price_day": point["day"] if point else None,
             "currency": asset.get("currency"), "market_value": scalar(value),
             "base_value": scalar(value * rate) if rate is not None else None,
             "kind": asset.get("kind", "Other"), "multiplier": scalar(multiplier(asset)),
@@ -225,6 +233,68 @@ def daily_delta(before, after, prices, day):
     delta = {code: after.get(code, ZERO) - before.get(code, ZERO)
              for code in before.keys() | after.keys()}
     return scalar(prices.sum_fx(delta, day, set()))
+
+
+def balance_statement(states, positions, balances, prices, day, summaries):
+    """Freeze the components needed to reconcile the published total.
+
+    Storing these totals with the version prevents later manual edits or FX
+    updates from being mixed into an older statement. A missing input makes the
+    whole breakdown unavailable rather than silently understating either side.
+    """
+    active = {key for key, state in states.items() if not state.record.get("is_archived")}
+    assets, liabilities = defaultdict(type(ZERO)), defaultdict(type(ZERO))
+    expected = ZERO
+
+    def record(category, value):
+        if value is None:
+            return False
+        if value >= ZERO:
+            assets[category] += value
+        else:
+            liabilities[category] -= value
+        return True
+
+    for key in active:
+        state = states[key]
+        summary = summaries[key]
+        total = number(summary.get("net_worth"))
+        if total is None:
+            return None
+        expected += total
+        for currency, amount in state.cash.items():
+            if not amount:
+                continue
+            rate, _ = prices.fx(currency, day)
+            if not record("Cash", amount * rate if rate is not None else None):
+                return None
+        for row in positions[key]:
+            if not row.get("excluded") and not record("Investments", number(row.get("base_value"))):
+                return None
+        for other, value in summary.get("transit", {}).items():
+            if other in active:
+                amount = number(value)
+                if not record("Transfers in transit", amount):
+                    return None
+                expected += amount
+    for currency, debt, days, values in balances.rows:
+        index = bisect_right(days, day.isoformat()) - 1
+        if index >= 0:
+            rate, _ = prices.fx(currency, day)
+            amount = values[index] * rate if rate is not None else None
+            if not record("Manual liabilities" if debt else "Manual assets", -amount if debt and amount is not None else amount):
+                return None
+    standalone = number(balances.value(day, prices)) if balances.rows else ZERO
+    if standalone is None:
+        return None
+    expected += standalone
+    difference = expected - (sum(assets.values(), ZERO) - sum(liabilities.values(), ZERO))
+    if difference:
+        record("Conversion rounding", difference)
+    return {"assets": {key: scalar(value) for key, value in assets.items()},
+            "liabilities": {key: scalar(value) for key, value in liabilities.items()},
+            "asset_total": scalar(sum(assets.values(), ZERO)),
+            "liability_total": scalar(sum(liabilities.values(), ZERO)), "net_worth": scalar(expected)}
 
 
 class ProjectionStore:
@@ -284,7 +354,7 @@ class ProjectionStore:
         for version in query.limit(5).get(**READ_OPTIONS):
             if version.id in keep or removed >= limit:
                 continue
-            for collection in ("valuationMonths", "balanceMonths", "benchmarkMonths", "holdings", "lots", "disposals", "accounts"):
+            for collection in ("valuationMonths", "balanceMonths", "benchmarkMonths", "displayFxMonths", "intradayDays", "holdings", "lots", "disposals", "accounts"):
                 remaining = limit - removed
                 if not remaining:
                     return removed
@@ -375,8 +445,16 @@ def rebuild(store, end, *, before_publish=None):
                 values = defaultdict(list)
                 comparisons = defaultdict(list)
                 standalones = {}
+                display_rates = {}
                 day = first
                 while day <= last:
+                    display_rates[day.isoformat()] = {}
+                    for target in ("INR", "USD"):
+                        if target == base:
+                            display_rates[day.isoformat()][target] = "1"
+                        else:
+                            rate, _ = prices.fx(target, day)
+                            display_rates[day.isoformat()][target] = scalar(ONE / rate) if rate else None
                     before = {key: (dict(state.income), dict(state.realized)) for key, state in replay.accounts.items()}
                     for state in replay.accounts.values():
                         state.flows.clear()
@@ -431,6 +509,7 @@ def rebuild(store, end, *, before_publish=None):
                     day += timedelta(days=1)
                 if standalones:
                     staged += projection.stage(token, "balanceMonths", [(month, {"values": standalones})])
+                staged += projection.stage(token, "displayFxMonths", [(month, {"values": display_rates})])
                 staged += projection.stage(token, "benchmarkMonths", (
                     (digest([benchmark, month]), {"benchmark": benchmark, "month": month, "rows": rows})
                     for benchmark, rows in comparisons.items()
@@ -480,10 +559,15 @@ def rebuild(store, end, *, before_publish=None):
                 })])
         if before_publish:
             before_publish()
+        with localcontext() as context:
+            context.prec = PRECISION
+            statement = balance_statement(replay.accounts, positions_by_account, balances, prices, end,
+                                          {key: values[key][-1] for key in replay.accounts})
         projection.publish(token, revision, {"base_currency": base, "as_of": end.isoformat(),
                                             "start": start.isoformat(), "replay_documents": staged,
                                             "balance_close": standalones.get(end.isoformat(), "0"),
                                             "has_balance_sheet": bool(balances.rows),
+                                            "balance_statement": statement,
                                             "created_at": datetime.now(UTC)})
         return {"state": "complete", "version": token, "input_revision": revision}
     except Exception:

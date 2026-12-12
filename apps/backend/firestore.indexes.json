@@ -191,6 +191,16 @@
       "indexes": []
     },
     {
+      "collectionGroup": "displayFxMonths",
+      "fieldPath": "values",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "intradayDays",
+      "fieldPath": "samples",
+      "indexes": []
+    },
+    {
       "collectionGroup": "benchmarkMonths",
       "fieldPath": "rows",
       "indexes": []

@@ -39,7 +39,11 @@ currency and venue accurate so the job can validate the matching Yahoo symbol.
 [MFAPI.in](https://www.mfapi.in/docs/) supplies latest and historical NAVs for
 INR mutual funds identified by their numeric AMFI scheme code. It needs no API key.
 Set `WEALTHFOLIO_NAV_PROVIDER=amfi` on the job to select the previous NAV provider.
-Frankfurter supplies reference FX.
+Frankfurter supplies reference FX. For timestamped intraday INR/USD rates,
+set `WEALTHFOLIO_FX_PROVIDER=twelve-data` and `WEALTHFOLIO_TWELVEDATA_KEY`
+on the market job. The separate `WEALTHFOLIO_FX_DAILY_CREDITS` limit defaults
+to 288. Set both FX and equity limits within the provider account's combined
+quota. Refresh frequency depends on the job schedule.
 
 Yahoo's chart endpoint is unofficial and can throttle requests. The job defaults to
 eight equity requests per run and 400 per UTC day. Configure

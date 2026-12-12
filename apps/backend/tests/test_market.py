@@ -15,12 +15,85 @@ from wealthfolio_api.main import create_app
 from wealthfolio_api.market import MarketPoint, MarketStore
 from wealthfolio_api.market_job import execute
 from wealthfolio_api.market_migration import import_overrides
-from wealthfolio_api.market_provider import equity_batch
+from wealthfolio_api.market_provider import equity_batch, intraday_fx_quote
 
 UTC = timezone.utc
 ORIGIN = "http://127.0.0.1:8000"
 HEADERS = {"Origin": ORIGIN}
 API = "/api/v1"
+
+
+def test_intraday_fx_quote_validates_pair_and_observation(monkeypatch):
+    now = datetime.now(UTC).replace(microsecond=0)
+    def response(url, params, headers):
+        assert url.endswith("/exchange_rate") and params == {"symbol": "INR/USD"}
+        assert headers == {"Authorization": "apikey synthetic-key"}
+        return {"symbol": "INR/USD", "rate": "0.012345", "timestamp": int(now.timestamp())}
+    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", response)
+    point = intraday_fx_quote("INR", "USD", "synthetic-key")
+    assert (point.key, point.value, point.observed_at, point.source) == (
+        "fx:INR-USD", "0.012345", now, "twelve-data-fx"
+    )
+    monkeypatch.setattr("wealthfolio_api.market_provider.json_data",
+                        lambda *_: {"symbol": "USD/INR", "rate": "83", "timestamp": int(now.timestamp())})
+    with pytest.raises(ValueError, match="invalid currency pair"):
+        intraday_fx_quote("INR", "USD", "synthetic-key")
+
+
+def test_intraday_fx_uses_separate_bounded_credits(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-livefx-" + uuid4().hex[:7])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", ORIGIN)
+    monkeypatch.setenv("WEALTHFOLIO_FX_PROVIDER", "twelve-data")
+    monkeypatch.setenv("WEALTHFOLIO_TWELVEDATA_KEY", "synthetic-key")
+    monkeypatch.setenv("WEALTHFOLIO_FX_DAILY_CREDITS", "1")
+    calls = []
+    def reference(base, currencies):
+        now = datetime.now(UTC) - timedelta(days=1)
+        return [MarketPoint("fx:INR-USD", "0.01", now.date(), now, "frankfurter")]
+    def live(base, currency, key):
+        calls.append((base, currency))
+        now = datetime.now(UTC)
+        return MarketPoint("fx:INR-USD", "0.012", now.date(), now, "twelve-data-fx")
+    monkeypatch.setattr("wealthfolio_api.market_job.fx_quotes", reference)
+    monkeypatch.setattr("wealthfolio_api.market_job.intraday_fx_quote", live)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
+        assert http.put(API + "/settings", headers=HEADERS,
+                        json={"baseCurrency": "INR", "timezone": "Asia/Kolkata"}).status_code == 200
+        for expected in ("complete", "partial"):
+            assert http.post(API + "/market-data/sync", headers=HEADERS, json={}).status_code == 202
+            assert execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))["state"] == expected
+        assert calls == [("INR", "USD")]
+        point = http.get(API + "/market-data/latest").json()["points"]["fx:INR-USD"]
+        assert point["source"] == "twelve-data-fx" and point["value"] == "0.012"
+        assert Job(app.state.store, "quoteRefresh").ref.get().get("fx_credits") == 1
+
+
+def test_refresh_requests_display_currency_even_without_foreign_accounts(monkeypatch):
+    if not os.getenv("FIRESTORE_EMULATOR_HOST"):
+        pytest.skip("Run with a local Firestore emulator.")
+    monkeypatch.setenv("WEALTHFOLIO_PROJECT", "demo-wf-displayfx-" + uuid4().hex[:7])
+    monkeypatch.setenv("WEALTHFOLIO_MODE", "local")
+    monkeypatch.setenv("WEALTHFOLIO_ORIGIN", ORIGIN)
+    calls = []
+
+    def synthetic_fx(base, currencies):
+        calls.append((base, currencies))
+        now = datetime.now(UTC)
+        return [MarketPoint("fx:INR-USD", "0.012", now.date(), now, "fixture")]
+
+    monkeypatch.setattr("wealthfolio_api.market_job.fx_quotes", synthetic_fx)
+    app = create_app(config=AccessConfig.from_env())
+    with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
+        assert http.put(API + "/settings", headers=HEADERS,
+                        json={"baseCurrency": "INR", "timezone": "Asia/Kolkata"}).status_code == 200
+        assert http.post(API + "/market-data/sync", headers=HEADERS, json={}).status_code == 202
+        assert execute(app.state.store, SimpleNamespace(fixture=None, action="refresh"))["state"] == "complete"
+        assert calls == [("INR", {"USD"})]
+        assert "fx:INR-USD" in http.get(API + "/market-data/latest").json()["points"]
 
 
 def test_market_refresh_history_and_manual_precedence(monkeypatch, tmp_path):

@@ -55,6 +55,8 @@ Use `portfolios/main` as the fixed workspace root. IDs are opaque or determinist
 | `…/projections/{versionId}/lots/{pageId}` | Calculated lots and disposals partitioned by account and asset, with bounded pages when needed. Load on demand for an asset. |
 | `portfolios/main/balanceSheet/{itemId}` | Standalone asset or loan with one currency, optional asset link, and up to 180 unindexed dated values. Manual changes advance the portfolio revision. |
 | `…/projections/{versionId}/balanceMonths/{month}` | Daily standalone net value in base currency, in one unindexed bucket per month. Used for whole-portfolio net worth. |
+| `…/projections/{versionId}/displayFxMonths/{month}` | Daily base-to-INR and base-to-USD display rates captured during the rebuild, in one unindexed bucket per month. Missing rates stay unavailable. These version-owned rates prevent later FX corrections from changing previously published converted history. |
+| `…/projections/{versionId}/intradayDays/{utcDate}` | Up to 288 five-minute investment-gain samples from the existing quote-refresh job, tied to published account quantities and kept for the current and previous UTC day. The unindexed payload records sample time, input provenance and nullable currency amounts. Older daily buckets are removed during refresh and obsolete versions are pruned normally. |
 | `portfolios/main/planning/settings` | One document for allocation weights, an account-linked savings goal and a monthly spending budget. Planning changes do not invalidate portfolio publications. |
 | `portfolios/main/jobs/{jobId}` | Job type, status, timestamps, and a compact failure or progress summary. Use `rebuild` and `quoteRefresh` for the respective current status and expiring execution claim. |
 | `marketSeries/{seriesId}/months/{month}` | Provider, instrument or FX pair, and price variant identify a series. Store daily prices in unindexed monthly buckets. Historical replay loads bounded date ranges. |
@@ -212,3 +214,10 @@ The entries below are open decisions. Settle the Wave 1 items first. Validate la
 | **6. Liabilities and health** | Confirm which alternative assets, loan workflows, health checks, and repairs are needed. | Port cases present in the user's records and checks with actions the user can take. |
 | **7. Planning and spending** | Choose which of allocation and rebalancing, contribution limits and goals, retirement analysis, and spending reports or budgets to keep. | Build each selected slice independently. |
 | **8. AI and MCP** | Decide whether to retain either feature. If retained, choose the model provider, data allowed to leave the app, and agent read or write permissions. | Add only the selected surface and permissions. |
+# Published balance statement
+
+Each rebuild freezes asset and liability subtotals with its publication. The
+breakdown uses that build's account holdings, cash, in-transit transfers, manual
+valuations and FX rates, preventing later edits from being mixed into an older
+net-worth statement. Missing valuation or FX inputs leave the breakdown
+unavailable. Older publications without this optional field remain readable.

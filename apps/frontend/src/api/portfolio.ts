@@ -20,6 +20,13 @@ export interface PortfolioSnapshot {
   start: string | null;
   asOf: string | null;
   publishedAt: string | null;
+  balanceStatement: {
+    assets: Record<string, string>;
+    liabilities: Record<string, string>;
+    assetTotal: string;
+    liabilityTotal: string;
+    netWorth: string;
+  } | null;
   accounts: {
     accountId: string;
     accountType: string | null;
@@ -40,6 +47,7 @@ export interface PortfolioPosition {
   currency: string | null;
   quantity: string;
   unitPrice: string | null;
+  priceDay: string | null;
   baseUnitPrice: string | null;
   marketValue: string | null;
   unrealizedGain: string | null;
@@ -75,8 +83,8 @@ export interface Observation {
 }
 
 export const portfolioApi = {
-  positions: (version: string) =>
-    request<PortfolioPositions>(`/dashboard/holdings?version=${encodeURIComponent(version)}`),
+  positions: (version: string, accountId?: string) =>
+    request<PortfolioPositions>(`/dashboard/holdings?${new URLSearchParams({ version, ...(accountId ? { accountId } : {}) })}`),
   snapshot: (version?: string) =>
     request<PortfolioSnapshot>(
       `/portfolio/snapshot${version ? `?version=${encodeURIComponent(version)}` : ""}`,

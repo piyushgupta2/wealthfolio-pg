@@ -172,6 +172,14 @@ class AccountResult(ApiModel):
     summary: DailyValue
 
 
+class BalanceStatement(ApiModel):
+    assets: dict[str, str]
+    liabilities: dict[str, str]
+    asset_total: str
+    liability_total: str
+    net_worth: str
+
+
 class PortfolioSnapshot(ApiModel):
     version: str | None
     base_currency: str | None
@@ -179,6 +187,7 @@ class PortfolioSnapshot(ApiModel):
     as_of: date | None = None
     start: date | None = None
     published_at: datetime | None = None
+    balance_statement: BalanceStatement | None = None
     accounts: list[AccountResult] = []
 
 
@@ -201,6 +210,7 @@ def snapshot(request: Request, version: Annotated[str | None, Query(max_length=3
         accounts.append(AccountResult(**fields))
     return PortfolioSnapshot(version=ref.id, base_currency=info["base_currency"],
                              as_of=info["as_of"], start=info["start"], published_at=info["published_at"],
+                             balance_statement=info.get("balance_statement"),
                              pending=pending, accounts=accounts)
 
 

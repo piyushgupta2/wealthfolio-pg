@@ -34,7 +34,22 @@ VENUES = {
 }
 
 
+def eligible_day(day, holidays):
+    return day.weekday() < 5 and day.isoformat() not in holidays
+
+
+def last_trading_day(day, holidays):
+    for _ in range(31):
+        if eligible_day(day, holidays):
+            return day
+        day -= timedelta(days=1)
+    raise ValueError("No trading day was configured in the last month.")
+
+
 def quote_poll_seconds(now):
+    if (os.getenv("WEALTHFOLIO_FX_PROVIDER", "frankfurter") == "twelve-data"
+            and configured_key() and now.weekday() < 5):
+        return 300
     for zone, opened, closed in VENUES.values():
         local = now.astimezone(ZoneInfo(zone))
         if local.weekday() < 5 and opened <= local.time() < closed:
@@ -213,6 +228,22 @@ def fx_quotes(base, currencies, start=None, end=None):
         point = market_value(str(row["rate"]))
         points.append(MarketPoint(f"fx:{base}-{row['quote']}", point, day, observed, "frankfurter"))
     return points
+
+
+def intraday_fx_quote(base, quote_currency, api_key):
+    symbol = f"{base}/{quote_currency}"
+    payload = json_data(
+        TWELVE + "/exchange_rate",
+        {"symbol": symbol},
+        {"Authorization": "apikey " + api_key},
+    )
+    if not isinstance(payload, dict) or payload.get("status") == "error" or payload.get("symbol") != symbol:
+        raise ValueError("FX provider returned an invalid currency pair.")
+    observed = datetime.fromtimestamp(int(payload["timestamp"]), UTC)
+    if observed > datetime.now(UTC) + timedelta(minutes=5):
+        raise ValueError("FX provider returned a future observation.")
+    return MarketPoint(f"fx:{base}-{quote_currency}", market_value(str(payload["rate"])),
+                       observed.date(), observed, "twelve-data-fx")
 
 
 def configured_nav_provider():

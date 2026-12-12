@@ -144,7 +144,8 @@ def test_projection_isolation_and_lots(monkeypatch, tmp_path):
         obsolete = projection.versions.document("obsolete")
         obsolete.set({"created_at": datetime.now(timezone.utc) - timedelta(days=2)})
         obsolete.collection("lots").document("old").set({"rows": []})
-        assert projection.prune() == 2 and not obsolete.get().exists
+        obsolete.collection("displayFxMonths").document("2024-05").set({"values": {}})
+        assert projection.prune() == 3 and not obsolete.get().exists
         assert projection.versions.document(newer).get().exists
 
 

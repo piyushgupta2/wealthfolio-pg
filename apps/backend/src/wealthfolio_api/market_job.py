@@ -25,7 +25,7 @@ from .ledger_models import SYMBOL
 from .market_migration import import_overrides
 from .market_provider import (
     VENUES, configured_equity_provider, configured_key, configured_nav_provider,
-    equity_batch, equity_history, fx_quotes,
+    equity_batch, equity_history, fx_quotes, eligible_day, intraday_fx_quote, last_trading_day,
     nav_history, nav_quotes, yahoo_batch, yahoo_history,
 )
 from .models import SUPPORTED_CURRENCIES
@@ -53,16 +53,19 @@ def credit_budget(job, token, credits, *, provider):
     return in_transaction(job.store.client, apply)
 
 
-def eligible_day(day, holidays):
-    return day.weekday() < 5 and day.isoformat() not in holidays
+def fx_credit_budget(job, token, credits):
+    cap = max(0, int(os.getenv("WEALTHFOLIO_FX_DAILY_CREDITS", "288")))
+    day = datetime.now(UTC).date().isoformat()
 
+    def apply(tx):
+        state = job.check(tx, token)
+        used = state.get("fx_credits", 0) if state.get("fx_day") == day else 0
+        granted = max(0, min(credits, cap - used))
+        if granted:
+            tx.update(job.ref, {"fx_day": day, "fx_credits": used + granted})
+        return granted
 
-def last_trading_day(day, holidays):
-    for _ in range(31):
-        if eligible_day(day, holidays):
-            return day
-        day -= timedelta(days=1)
-    raise ValueError("No trading day was configured in the last month.")
+    return in_transaction(job.store.client, apply)
 
 
 def market_sources(store, market, job, token, *, force=False):
@@ -74,7 +77,10 @@ def market_sources(store, market, job, token, *, force=False):
                   .limit(ASSET_LIMIT + 1).get(**READ_OPTIONS))
     if len(accounts) > ASSET_LIMIT or len(assets) > ASSET_LIMIT:
         raise LedgerError(413, "The market job covers at most 200 accounts and 200 instruments.")
-    currencies = ({row.get("currency") for row in [*accounts, *assets]} & SUPPORTED_CURRENCIES) - {base}
+    currencies = (
+        ({row.get("currency") for row in [*accounts, *assets]} & SUPPORTED_CURRENCIES)
+        | {"INR", "USD"}
+    ) - {base}
     holidays = json.loads(os.getenv("WEALTHFOLIO_MARKET_HOLIDAYS", "{}"))
     groups = market.cache_groups()
     current = market.visible_points(groups)
@@ -157,6 +163,19 @@ def market_sources(store, market, job, token, *, force=False):
             failures["frankfurter"] = len(fx_due) - len({point.key for point in points})
         except (OSError, ValueError, KeyError, TypeError):
             failures["frankfurter"] = len(fx_due)
+    fx_provider = os.getenv("WEALTHFOLIO_FX_PROVIDER", "frankfurter")
+    if fx_provider not in {"frankfurter", "twelve-data"}:
+        raise ValueError("Choose frankfurter or twelve-data as the FX provider.")
+    if base and fx_provider == "twelve-data" and (force or now.weekday() < 5):
+        key = configured_key()
+        pairs = sorted({"INR", "USD"} - {base})
+        granted = fx_credit_budget(job, token, len(pairs)) if key else 0
+        failures["twelve-data-fx"] = len(pairs) - granted
+        for currency in pairs[:granted]:
+            try:
+                latest.append(intraday_fx_quote(base, currency, key))
+            except (OSError, ValueError, KeyError, TypeError, OverflowError, DecimalException):
+                failures["twelve-data-fx"] += 1
     return latest, historical, {key: count for key, count in failures.items() if count}, assets
 
 
@@ -226,6 +245,12 @@ def execute(store, args):
                 store, market, job, token, force=state.get("manual", False),
             )
         market.write(job, token, latest, historical)
+        if args.action == "refresh":
+            try:
+                from .intraday import capture
+                capture(store, job, token)
+            except (LedgerError, GoogleAPIError, OSError, ValueError, KeyError, TypeError):
+                failed["intraday"] = 1
         if logo_assets and configured_equity_provider() == "yahoo-finance":
             try:
                 refresh_yahoo_logos(logo_assets, job, token, datetime.now(UTC))

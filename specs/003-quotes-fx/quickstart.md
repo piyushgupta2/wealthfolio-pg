@@ -54,5 +54,14 @@ configure a positive daily entitlement. `WEALTHFOLIO_MARKET_HOLIDAYS` controls v
 holidays. Emulator CLI runs continue to use synthetic fixtures.
 MFAPI.in is the default NAV source for numeric INR mutual fund scheme codes.
 Set `WEALTHFOLIO_NAV_PROVIDER=amfi` to use AMFI instead.
+The optional `WEALTHFOLIO_FX_PROVIDER=twelve-data` uses
+`WEALTHFOLIO_TWELVEDATA_KEY` for timestamped INR/USD display rates while
+Frankfurter retains daily reference history. `WEALTHFOLIO_FX_DAILY_CREDITS`
+defaults to 288 per UTC day and reserves a credit before each request. FX and
+equity limits share the same provider account quota. Configure both within that
+quota. Set the FX provider and key on the API as well as the job to enable
+five-minute dashboard polling on weekdays, and schedule the quote job at the
+desired cadence. Unavailable rates retain their last stored value.
+[Twelve Data FX endpoint](https://twelvedata.com/docs/currencies/exchange-rate)
 [MFAPI documentation](https://www.mfapi.in/docs/) ·
 [Cloud Scheduler and Cloud Run Jobs](https://docs.cloud.google.com/run/docs/execute/jobs-on-schedule)

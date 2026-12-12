@@ -34,6 +34,9 @@ def test_linked_balance_sheet_publication_and_health_repair(monkeypatch):
                  "initial": {"day": initial.isoformat(), "value": "300000"}}
         loan = {"id": loan_id, "name": "Loan", "kind": "LOAN", "currency": "EUR",
                 "linkedAssetId": property_id, "initial": {"day": previous.isoformat(), "value": "100000"}}
+        assert "currency" in api("POST", "/balance-sheet", house | {"currency": "INVALID"}, 422)["fieldErrors"]
+        assert "value" in api("POST", "/balance-sheet", house | {"initial": {"day": initial.isoformat(), "value": "-1"}}, 422)["fieldErrors"]
+        assert "day" in api("POST", "/balance-sheet", house | {"initial": {"day": "invalid", "value": "1"}}, 422)["fieldErrors"]
         api("POST", "/balance-sheet", loan, 422)
         for item in (house, loan):
             assert api("POST", "/balance-sheet", item, 201)["version"] == 1
@@ -55,6 +58,7 @@ def test_linked_balance_sheet_publication_and_health_repair(monkeypatch):
                                    "amount": "10000", "currency": "USD"}, 201)
         store = app.state.store
         version = rebuild(store, today)["version"]
+        assert api("GET", "/portfolio/snapshot", params={"version": version})["balanceStatement"] is None
         assert [row["code"] for row in api("GET", "/health")] == ["missing_fx"]
         params = {"version": version, "start": previous.isoformat(), "end": today.isoformat()}
         missing = api("GET", "/dashboard/performance", params=params)
@@ -77,3 +81,11 @@ def test_linked_balance_sheet_publication_and_health_repair(monkeypatch):
         assert scoped["netWorthClose"] == "10000"
         overview = api("GET", "/dashboard/overview", params={"version": latest})
         assert overview["standaloneValue"] == "230000" and overview["indicativeValue"] == "10000"
+        statement = api("GET", "/portfolio/snapshot", params={"version": latest})["balanceStatement"]
+        assert statement["assets"] == {"Cash": "10000", "Manual assets": "350000"}
+        assert statement["liabilities"] == {"Manual liabilities": "120000"}
+        assert statement["assetTotal"] == "360000" and statement["liabilityTotal"] == "120000"
+        assert statement["netWorth"] == overview["publishedNetWorth"] == "240000"
+        api("PUT", f"/balance-sheet/{property_id}/valuation", {"day": today.isoformat(), "value": "400000", "version": 2})
+        pinned = api("GET", "/portfolio/snapshot", params={"version": latest})
+        assert pinned["pending"] and pinned["balanceStatement"] == statement
