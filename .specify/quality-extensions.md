@@ -1,22 +1,36 @@
 # Quality extensions
 
-These community extensions are installed for Codex and registered in `extensions.yml`:
+The registered hooks in `extensions.yml` run after the corresponding Spec Kit
+lifecycle command, rather than appearing as optional prompts. Codex must invoke
+and wait for each mandatory hook; `auto_execute_hooks` alone does not execute them.
 
-| Extension | Use |
+| Stage | Required reviews |
 | --- | --- |
-| QA | `$speckit-qa-run` validates a feature's acceptance scenarios. Use loopback services, the Firestore emulator, and synthetic data. |
-| Security Review | `$speckit-security-review-plan`, `$speckit-security-review-tasks`, and `$speckit-security-review-branch` review the relevant security boundary. |
-| Verify | `$speckit-verify-run` reports implementation gaps against feature artifacts. `$speckit-converge` can turn gaps into tasks. |
-| Architecture Guard | `$speckit-architecture-guard-ag-review-implementation` and `$speckit-architecture-guard-ag-verify` review architecture and feature alignment. |
-| SpecAssay Check | `$speckit-specassay-check-gate` checks a dedicated ID registry and traceability annotations. |
+| Plan | Security Review plan; Architecture Guard violation detection |
+| Tasks | Security Review tasks; Architecture Guard refactor recommendations |
+| Implement | QA; Security Review branch; Architecture Guard implementation review; SpecAssay gate; Verify |
 
-All lifecycle hooks are optional. SpecAssay's hook is disabled until a registry and
-traceability conventions are established: the existing feature-local IDs are reused
-across specs, while SpecAssay expects a single durable registry and task annotations.
-Its config includes the repository's source and test paths. Do not treat an empty
-registry or a test name alone as proof of passing tests. No SpecAssay CI gate is installed.
+QA must use loopback services, the Firestore emulator, and synthetic data. Reviews
+are agent-guided; a missing tool or insufficient evidence must be reported as an
+unverified limitation, not a pass. These hooks are triggered by the Spec Kit skills,
+not by arbitrary code changes or Git commits. See each generated Codex skill for
+its prerequisites and usage.
 
-Local compatibility changes: Verify 1.0.3's script identifiers were renamed in its
-manifest for Spec Kit 1.5.0. QA 1.0.0's generated Codex skill uses the workspace
-prerequisite script; its upstream-generated path does not exist. Recheck these
-adjustments after upgrading or regenerating either extension.
+## SpecAssay pilot
+
+The gate and `.github/workflows/specassay.yml` cover only
+`specs/012-quality-traceability/`, using its `registry.md`. They do not yet cover
+product specifications. The single pilot criterion is explicitly tracked as debt;
+a passing gate does not mean it has been tested. Expand the configured spec and
+task paths only as features adopt unique durable IDs and `**Carries**:` annotations.
+Existing feature-local IDs repeat between specifications and cannot be treated as a
+single registry without reconciliation. A test name alone does not prove a passing
+execution; configure JUnit results if execution proof is required. Local trace
+manifests are ignored by Git and CI publishes them as build artifacts.
+
+## Local compatibility changes
+
+Verify 1.0.3's script identifiers were renamed in its manifest for Spec Kit 1.5.0.
+QA 1.0.0's generated Codex skill uses the workspace prerequisite script; its
+upstream-generated path does not exist. Recheck these adjustments after upgrading
+or regenerating either extension.

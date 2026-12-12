@@ -11,16 +11,15 @@ hooks:
   - extension: qa
     command: speckit.qa.run
     enabled: true
-    optional: true
+    optional: false
     priority: 10
     prompt: Run QA testing?
-    description: Validates acceptance criteria through browser-driven or CLI-based
-      testing
+    description: Validates acceptance criteria through browser-driven or CLI-based testing
     condition: null
   - extension: security-review
     command: speckit.security-review.branch
     enabled: true
-    optional: true
+    optional: false
     priority: 10
     prompt: Would you like to scan the new implementation for security vulnerabilities?
     description: ''
@@ -28,15 +27,15 @@ hooks:
   - extension: architecture-guard
     command: speckit.architecture-guard.ag-review-implementation
     enabled: true
-    optional: true
+    optional: false
     priority: 10
     prompt: Would you like to run a post-implementation architecture review?
     description: ''
     condition: null
   - extension: specassay-check
     command: speckit.specassay-check.gate
-    enabled: false
-    optional: true
+    enabled: true
+    optional: false
     priority: 10
     prompt: Run SpecAssay Check (Gate 2 traceability)?
     description: Refuse silent gaps after implementation; refresh trace-manifest.json
@@ -44,7 +43,7 @@ hooks:
   - extension: verify
     command: speckit.verify.run
     enabled: true
-    optional: true
+    optional: false
     priority: 10
     prompt: Run verify to validate implementation against specification?
     description: Post-implementation verification gate
@@ -53,35 +52,32 @@ hooks:
   - extension: security-review
     command: speckit.security-review.plan
     enabled: true
-    optional: true
+    optional: false
     priority: 10
-    prompt: Would you like to perform a security review on the proposed technical
-      plan?
+    prompt: Would you like to perform a security review on the proposed technical plan?
     description: ''
     condition: null
   - extension: architecture-guard
     command: speckit.architecture-guard.ag-violation-detection
     enabled: true
-    optional: true
+    optional: false
     priority: 10
-    prompt: Would you like to scan the technical plan for architectural drift and
-      Constitution violations?
+    prompt: Would you like to scan the technical plan for architectural drift and Constitution violations?
     description: ''
     condition: null
   after_tasks:
   - extension: security-review
     command: speckit.security-review.tasks
     enabled: true
-    optional: true
+    optional: false
     priority: 10
-    prompt: Would you like to verify that security boundaries are represented in the
-      tasks?
+    prompt: Would you like to verify that security boundaries are represented in the tasks?
     description: ''
     condition: null
   - extension: architecture-guard
     command: speckit.architecture-guard.ag-refactor-generator
     enabled: true
-    optional: true
+    optional: false
     priority: 10
     prompt: Would you like to generate architectural refactor tasks before implementation?
     description: ''
