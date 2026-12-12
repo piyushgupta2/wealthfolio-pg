@@ -20,7 +20,7 @@ import { RequestError } from "./form-fields";
 const columns = {
   symbol: "Position",
   quantity: "Units",
-  baseUnitPrice: "Price",
+  baseUnitPrice: "Price / NAV",
   marketValue: "Market value",
   unrealizedGain: "Unrealized gain/loss",
 } as const;
@@ -79,6 +79,7 @@ function PositionIdentity({ row }: { row: PortfolioPosition }) {
 }
 
 function PositionAccounts({ row }: { row: PortfolioPosition }) {
+  const [params] = useSearchParams();
   const label = row.accounts.length === 1 ? "1 account" : `${row.accounts.length} accounts`;
   return (
     <details className="group">
@@ -97,7 +98,7 @@ function PositionAccounts({ row }: { row: PortfolioPosition }) {
           <li key={account.id}>
             <Link
               className="underline underline-offset-2"
-              to={`/holdings?account=${encodeURIComponent(account.id)}`}
+              to={`/holdings?${new URLSearchParams({ ...Object.fromEntries(params), account: account.id })}`}
             >
               {account.name}
             </Link>
@@ -105,6 +106,22 @@ function PositionAccounts({ row }: { row: PortfolioPosition }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+function PositionPrice({ row, asOf, hidden }: { row: PortfolioPosition; asOf: string; hidden: boolean }) {
+  const dates = useDateFormatting();
+  if (row.unitPrice === null || !row.currency) return <span>Price unavailable</span>;
+  return (
+    <div>
+      <PositionMoney value={row.unitPrice} currency={row.currency} hidden={hidden} />{" "}
+      <span className="text-muted-foreground text-xs">{row.currency}</span>
+      <span className="text-muted-foreground block text-xs">
+        {row.priceDay
+          ? `${row.priceDay < asOf ? "Carried from" : "Priced"} ${dates.formatCalendarDate(row.priceDay)}`
+          : "Price date unavailable"}
+      </span>
+    </div>
   );
 }
 
@@ -156,7 +173,7 @@ function PositionGain({
   );
 }
 
-export function AllPortfolioPositions({ version }: { version: string }) {
+export function AllPortfolioPositions({ version, accountId }: { version: string; accountId?: string }) {
   const client = useQueryClient();
   const { isBalanceHidden } = useBalancePrivacy();
   const dateFormatting = useDateFormatting();
@@ -170,8 +187,8 @@ export function AllPortfolioPositions({ version }: { version: string }) {
   const order =
     params.get("order") === "asc" || (!params.has("order") && sort === "symbol") ? "asc" : "desc";
   const positions = useQuery({
-    queryKey: ["portfolio", "all-positions", version],
-    queryFn: () => portfolioApi.positions(version),
+    queryKey: ["portfolio", "all-positions", version, accountId],
+    queryFn: () => portfolioApi.positions(version, accountId),
     staleTime: Infinity,
   });
 
@@ -216,7 +233,7 @@ export function AllPortfolioPositions({ version }: { version: string }) {
           <h2 className="font-semibold">Positions</h2>
           {data && (
             <p className="text-muted-foreground text-xs">
-              Published {dateFormatting.formatDate(data.asOf)} · {data.baseCurrency}
+              Held and valued as of {dateFormatting.formatCalendarDate(data.asOf)} · Values in {data.baseCurrency}
             </p>
           )}
         </div>
@@ -270,7 +287,7 @@ export function AllPortfolioPositions({ version }: { version: string }) {
         <>
           <div className="hidden overflow-x-auto md:block">
             <table className="w-full text-start text-sm">
-              <caption className="sr-only">Positions in all active accounts</caption>
+              <caption className="sr-only">Positions in {accountId ? "the selected account" : "all active accounts"}</caption>
               <thead className="bg-muted/60 text-muted-foreground">
                 <tr>
                   {columnKeys.map((key) => {
@@ -311,11 +328,7 @@ export function AllPortfolioPositions({ version }: { version: string }) {
                       <QuantityDisplay value={Number(row.quantity)} isHidden={isBalanceHidden} />
                     </td>
                     <td className="px-3 py-3 text-end tabular-nums">
-                      <PositionMoney
-                        value={row.unitPrice}
-                        currency={row.currency ?? data.baseCurrency}
-                        hidden={isBalanceHidden}
-                      />
+                      <PositionPrice row={row} asOf={data.asOf} hidden={isBalanceHidden} />
                     </td>
                     <td className="px-3 py-3 text-end font-medium tabular-nums">
                       <PositionMoney
@@ -411,11 +424,7 @@ export function AllPortfolioPositions({ version }: { version: string }) {
                       <div className="flex gap-1">
                         <dt className="text-muted-foreground">Price</dt>
                         <dd>
-                          <PositionMoney
-                            value={row.unitPrice}
-                            currency={row.currency ?? data.baseCurrency}
-                            hidden={isBalanceHidden}
-                          />
+                          <PositionPrice row={row} asOf={data.asOf} hidden={isBalanceHidden} />
                         </dd>
                       </div>
                     </dl>

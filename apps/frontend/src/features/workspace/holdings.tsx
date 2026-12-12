@@ -27,7 +27,7 @@ const labels: Record<Section, string> = {
 };
 
 function PositionPages({ account, version }: { account: string; version: string }) {
-  const [section, setSection] = useState<Section>("holdings");
+  const [section, setSection] = useState<Section>("lots");
   const { isBalanceHidden } = useBalancePrivacy();
   const page = useInfiniteQuery({
     queryKey: ["portfolio", version, account, section],
@@ -39,7 +39,7 @@ function PositionPages({ account, version }: { account: string; version: string 
   return (
     <section className="workspace-panel grid gap-4" aria-label="Published holdings">
       <div className="flex flex-wrap gap-2">
-        {(["holdings", "lots", "disposals"] as const).map((item) => (
+        {(["lots", "disposals"] as const).map((item) => (
           <Button
             key={item}
             variant={item === section ? "secondary" : "ghost"}
@@ -506,7 +506,9 @@ export function Holdings() {
           </p>
         ) : null}
       </section>
-      {!selected && data?.version && <AllPortfolioPositions version={data.version} />}
+      {data?.version && (!selected || published) && (
+        <AllPortfolioPositions version={data.version} accountId={published?.accountId} />
+      )}
       {selected && !account && accounts.isSuccess && !accounts.hasNextPage && (
         <p role="status">This active account is unavailable.</p>
       )}
