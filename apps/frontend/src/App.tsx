@@ -69,7 +69,7 @@ function AccountDetails() {
   const account = accounts.find((row) => row.id === id);
   if (isLoading) return <p role="status">Loading account.</p>;
   if (error) return <RequestError error={error} />;
-  if (!account) return <p>Account unavailable.</p>;
+  if (!account) return <div className="grid gap-3"><p>Account unavailable.</p><Link className="underline" to="/settings/accounts">Back to accounts</Link></div>;
   return <Ledger key={id} accountId={account.id} initialArchived={account.isArchived} />;
 }
 

@@ -24,12 +24,13 @@ import { SettingsList } from "@/components/settings-list";
 import { AccountItem } from "./components/account-item";
 import { useAccountMutations } from "./components/use-account-mutations";
 import { badgeVariants } from "@wealthfolio/ui";
+import { RequestError } from "@/features/workspace/form-fields";
 
 type FilterType = "all" | "active" | "archived";
 
 const SettingsAccountsPage = () => {
   const { t } = useTranslation();
-  const { accounts, isLoading, error } = useAccounts({
+  const { accounts, isLoading, error, refetch } = useAccounts({
     filterActive: false,
     includeArchived: true,
   });
@@ -125,7 +126,7 @@ const SettingsAccountsPage = () => {
     );
   }
 
-  if (error) return <p role="alert">{error.message}</p>;
+  if (error) return <div className="grid gap-3"><RequestError error={error} /><Button className="w-fit" variant="outline" onClick={() => void refetch()}>Retry loading accounts</Button></div>;
 
   const renderAccountItem = (account: Account) => (
     <li key={account.id}>
@@ -171,6 +172,14 @@ const SettingsAccountsPage = () => {
           </>
         </SettingsHeader>
         <Separator />
+        <p className="text-muted-foreground text-sm">Archived accounts leave the active portfolio scope after the next rebuild. Their history remains available; restoring returns them to active scope.</p>
+        {(updateAccountMutation.error || deleteAccountMutation.error) && <div className="grid gap-2">
+          <RequestError error={updateAccountMutation.error || deleteAccountMutation.error} />
+          <Button className="w-fit" variant="outline" onClick={() => {
+            if (updateAccountMutation.error && updateAccountMutation.variables) updateAccountMutation.mutate(updateAccountMutation.variables);
+            else if (deleteAccountMutation.error && deleteAccountMutation.variables) deleteAccountMutation.mutate(deleteAccountMutation.variables);
+          }}>Retry action</Button>
+        </div>}
 
         {/* Search and Filter Bar */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

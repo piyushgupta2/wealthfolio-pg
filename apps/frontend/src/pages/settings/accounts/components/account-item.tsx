@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { SettingsListMedia, SettingsListRow } from "@/components/settings-list";
 import { getAccountTypeIcon } from "@/lib/account-type-icons";
 import { AccountOperations } from "./account-operations";
+import { accountTypeLabels } from "@/api/workspace";
 
 export interface AccountItemProps {
   account: Account;
@@ -58,6 +59,7 @@ export function AccountItem({ account, platform, onEdit, onDelete, onArchive }: 
       }
       badges={
         <>
+          {!account.isArchived && account.isActive && <Badge variant="secondary">Active</Badge>}
           {account.isArchived && (
             <Badge variant="destructive-subtle">
               <Icons.FileArchive className="me-1 h-3 w-3" />
@@ -74,6 +76,8 @@ export function AccountItem({ account, platform, onEdit, onDelete, onArchive }: 
       }
       meta={
         <span className="flex flex-wrap items-center gap-x-1.5">
+          <span>{accountTypeLabels[account.accountType as keyof typeof accountTypeLabels] ?? account.accountType}</span>
+          <span>·</span>
           <span>{account.currency}</span>
           {account.group && (
             <>
@@ -126,6 +130,7 @@ export function AccountItem({ account, platform, onEdit, onDelete, onArchive }: 
           </TooltipProvider>
         </span>
       }
+      children={<Link className="mt-1 inline-block text-xs underline" to={`/accounts/${account.id}`} aria-label={`View details for ${account.name}`}>View details</Link>}
       actions={
         <AccountOperations
           account={account}

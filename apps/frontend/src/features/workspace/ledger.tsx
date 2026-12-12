@@ -1,6 +1,7 @@
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useIsMobileViewport } from "@/hooks/use-platform";
 import { useBalancePrivacy } from "@/hooks/use-balance-privacy";
+import { PrivacyToggle } from "@/components/privacy-toggle";
 import {
   entryTypes,
   filters,
@@ -13,13 +14,13 @@ import { type Account, WorkspaceError } from "@/api/workspace";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@wealthfolio/ui/components/ui/button";
 import { Input } from "@wealthfolio/ui/components/ui/input";
-import { useMemo, useState, type FormEvent } from "react";
-import { ActivityType, ActivityStatus } from "@/lib/constants";
-import type { ActivityDetails } from "@/lib/types";
-import { ActivityTable } from "@/pages/activity/components/activity-table/activity-table";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@wealthfolio/ui/components/ui/dialog";
+import { useAmountFormatting, useDateFormatting } from "@wealthfolio/ui";
 import { CurrencySelect, Field, RequestError } from "./form-fields";
 import { formText } from "./form-text";
 import { useLedgerAccounts } from "./ledger-accounts";
+import { usePortfolioSnapshot } from "./portfolio-snapshot";
 
 const numericFields = {
   quantity: "Quantity",
@@ -88,10 +89,12 @@ function ActivityEditor({
   account,
   row,
   done,
+  saved,
 }: {
   account: Account;
   row?: Activity;
   done: () => void;
+  saved: () => void;
 }) {
   const [operationId] = useState(() => crypto.randomUUID());
   const [type, setType] = useState(row?.activityType ?? "BUY");
@@ -106,7 +109,7 @@ function ActivityEditor({
       if (row) await ledgerApi.edit(row.id, facts, row.version);
       else await ledgerApi.add(facts, operationId);
     },
-    onSuccess: done,
+    onSuccess: saved,
     onError: (error, facts) => {
       if (!row && error instanceof WorkspaceError && error.uncertain) setRetry(facts);
     },
@@ -285,10 +288,15 @@ function ActivityEditor({
 function AccountLedger({ account }: { account: Account }) {
   const mobile = useIsMobileViewport();
   const { isBalanceHidden } = useBalancePrivacy();
+  const dates = useDateFormatting();
+  const amounts = useAmountFormatting();
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [type, setType] = useState("");
   const [editor, setEditor] = useState<Activity | "new" | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [message, setMessage] = useState("");
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   const queryClient = useQueryClient();
   const rows = useInfiniteQuery({
     queryKey: ["ledger", account.id, start, end, type],
@@ -296,207 +304,89 @@ function AccountLedger({ account }: { account: Account }) {
     queryFn: ({ pageParam }) => ledgerApi.list(account.id, start, end, type, pageParam),
     getNextPageParam: (page) => page.nextCursor,
   });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["ledger", account.id] });
-  const remove = useMutation({ mutationFn: ledgerApi.remove, onSuccess: refresh });
-  const items = useMemo(() => rows.data?.pages.flatMap((page) => page.items) ?? [], [rows.data]);
-  const activityById = useMemo(() => new Map(items.map((row) => [row.id, row])), [items]);
-  const tableRows = useMemo<ActivityDetails[]>(
-    () =>
-      items.map((row) => {
-        const date = new Date(row.occurredAt);
-        return {
-          id: row.id,
-          activityType:
-            Object.values(ActivityType).find((value) => value === row.activityType) ??
-            ActivityType.UNKNOWN,
-          status: Object.values(ActivityStatus).find((value) => value === row.status),
-          subtype: row.subtype,
-          date,
-          activityDate: row.activityDate,
-          createdAt: date,
-          updatedAt: date,
-          accountId: row.accountId,
-          accountName: account.name,
-          accountCurrency: account.currency,
-          assetId: row.assetId ?? "",
-          assetSymbol: row.assetSymbol ?? "",
-          assetLogoUrl: row.assetLogoUrl,
-          quantity: row.quantity,
-          unitPrice: row.unitPrice,
-          amount: row.amount,
-          fee: row.fee,
-          tax: row.tax,
-          currency: row.currency,
-          fxRate: row.fxRate,
-          needsReview: row.needsReview,
-          comment: row.notes ?? undefined,
-        };
-      }),
-    [items, account.name, account.currency],
-  );
-  const edit = (activity?: ActivityDetails) => {
-    const row = activity && activityById.get(activity.id);
-    if (row?.editable && !isBalanceHidden && !editor && !remove.isPending) setEditor(row);
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["ledger", account.id] });
+    void queryClient.invalidateQueries({ queryKey: ["portfolio", "snapshot"] });
+    void queryClient.invalidateQueries({ queryKey: ["portfolio", "status"] });
   };
+  const remove = useMutation({
+    mutationFn: ledgerApi.remove,
+    onSuccess: () => {
+      setSelectedId(null);
+      setMessage("Activity deleted. Rebuild the portfolio to update derived valuations.");
+      refresh();
+    },
+  });
+  const items = useMemo(() => rows.data?.pages.flatMap((page) => page.items) ?? [], [rows.data]);
+  const selected = items.find((item) => item.id === selectedId);
+  const groups = useMemo(() => {
+    const result = new Map<string, Activity[]>();
+    for (const item of items) result.set(item.activityDate, [...(result.get(item.activityDate) ?? []), item]);
+    return [...result];
+  }, [items]);
+  const closeDetails = () => {
+    setSelectedId(null);
+    requestAnimationFrame(() => returnFocus.current?.focus());
+  };
+  const detail = selected && (
+    <div className="grid gap-4" aria-label="Activity details">
+      <div>
+        <p className="text-muted-foreground text-sm">{dates.formatCalendarDate(selected.activityDate)} · {account.name}</p>
+        <h2 className="text-lg font-semibold">{selected.activityType.replaceAll("_", " ")}{selected.assetSymbol && ` · ${selected.assetSymbol}`}</h2>
+        <p className="text-muted-foreground text-sm">{selected.status}{selected.needsReview ? " · Needs review" : ""}</p>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 text-sm">
+        {([['Amount', selected.amount], ['Quantity', selected.quantity], ['Native price', selected.unitPrice], ['Fee', selected.fee], ['Tax', selected.tax]] as const).map(([label, value]) => (
+          <div key={label}><dt className="text-muted-foreground">{label}</dt><dd>{value == null ? "Unavailable" : isBalanceHidden ? "Hidden" : label === "Quantity" ? value : amounts.formatAmount(value, selected.currency)}</dd></div>
+        ))}
+      </dl>
+      {selected.notes && !isBalanceHidden && <p className="text-sm">{selected.notes}</p>}
+      {selected.editable && !account.isArchived && !isBalanceHidden ? (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={Boolean(editor) || remove.isPending} onClick={() => { setEditor(selected); if (mobile) closeDetails(); }}>Edit</Button>
+          <Button size="sm" variant="outline" disabled={Boolean(editor) || remove.isPending} onClick={() => { if (window.confirm("Delete this activity?")) remove.mutate(selected.id); }}>Delete</Button>
+        </div>
+      ) : <p className="text-muted-foreground text-sm">{isBalanceHidden ? "Actions hidden in privacy mode." : "Read only"}</p>}
+      <RequestError error={remove.error} />
+      {!mobile && <Button className="w-fit" variant="ghost" onClick={closeDetails}>Close details</Button>}
+    </div>
+  );
   return (
     <>
-      <div className="workspace-panel grid gap-4 sm:grid-cols-3">
-        <Field id="filter-start" label="From">
-          <Input
-            id="filter-start"
-            type="date"
-            value={start}
-            onChange={(event) => setStart(event.target.value)}
-          />
-        </Field>
-        <Field id="filter-end" label="To">
-          <Input
-            id="filter-end"
-            type="date"
-            value={end}
-            onChange={(event) => setEnd(event.target.value)}
-          />
-        </Field>
-        <Field id="filter-type" label="Filter by type">
-          <select
-            id="filter-type"
-            className="workspace-field"
-            value={type}
-            onChange={(event) => setType(event.target.value)}
-          >
-            <option value="">All types</option>
-            {filters.map((filter) => (
-              <option key={filter}>{filter}</option>
-            ))}
-          </select>
-        </Field>
+      <details className="workspace-panel" open>
+        <summary className="cursor-pointer font-semibold">Filters</summary>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <Field id="filter-start" label="From"><Input id="filter-start" type="date" value={start} onChange={(event) => { setStart(event.target.value); setSelectedId(null); }} /></Field>
+          <Field id="filter-end" label="To"><Input id="filter-end" type="date" value={end} onChange={(event) => { setEnd(event.target.value); setSelectedId(null); }} /></Field>
+          <Field id="filter-type" label="Filter by type"><select id="filter-type" className="workspace-field" value={type} onChange={(event) => { setType(event.target.value); setSelectedId(null); }}><option value="">All types</option>{filters.map((filter) => <option key={filter}>{filter}</option>)}</select></Field>
+        </div>
+      </details>
+      <div className="flex flex-wrap gap-3">
+        {!account.isArchived && !isBalanceHidden && <Button onClick={() => setEditor("new")} disabled={Boolean(editor)}>Add activity</Button>}
+        {!account.isArchived && <Link className="self-center underline" to={`/import?account=${encodeURIComponent(account.id)}`}>Import into this account</Link>}
       </div>
-      {!account.isArchived && !isBalanceHidden && (
-        <Button
-          className="justify-self-start"
-          onClick={() => setEditor("new")}
-          disabled={Boolean(editor)}
-        >
-          Add activity
-        </Button>
-      )}
-      {editor && !isBalanceHidden && (
-        <ActivityEditor
-          key={editor === "new" ? "new" : editor.id}
-          account={account}
-          row={editor === "new" ? undefined : editor}
-          done={() => {
-            setEditor(null);
-            void refresh();
-          }}
-        />
-      )}
-      <section className="workspace-panel grid gap-3" aria-label="Activity list">
-        <RequestError error={rows.error || remove.error} />
-        {rows.isError && (
-          <Button
-            variant="outline"
-            className="justify-self-start"
-            onClick={() => void rows.refetch()}
-          >
-            Retry loading activities
-          </Button>
-        )}
-        {!rows.isError && mobile && (
-          <div className="grid gap-3">
-            {rows.isPending && <p role="status">Loading activities…</p>}
-            {rows.isSuccess && items.length === 0 && <p>No matching activities.</p>}
-            <ul className="divide-border divide-y">
-              {items.map((row) => (
-                <li className="grid gap-1 py-3 text-sm" key={row.id}>
-                  <span>{row.activityDate}</span>
-                  <span className="font-medium">
-                    {row.activityType}
-                    {row.assetSymbol && ` · ${row.assetSymbol}`}
-                  </span>
-                  {row.amount && (
-                    <span>{isBalanceHidden ? "Hidden" : `${row.amount} ${row.currency}`}</span>
-                  )}
-                  {row.editable && !isBalanceHidden && (
-                    <div className="flex gap-2">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={Boolean(editor) || remove.isPending}
-                        onClick={() => setEditor(row)}
-                      >
-                        Edit
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={Boolean(editor) || remove.isPending}
-                        onClick={() => {
-                          if (window.confirm("Delete this activity?")) remove.mutate(row.id);
-                        }}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-            {rows.hasNextPage && (
-              <Button
-                variant="outline"
-                disabled={rows.isFetchingNextPage}
-                onClick={() => void rows.fetchNextPage()}
-              >
-                Load more activities
-              </Button>
-            )}
-          </div>
-        )}
-        {!rows.isError && !mobile && (
-          <ActivityTable
-            activities={tableRows}
-            isLoading={rows.isPending}
-            sorting={[{ id: "date", desc: true }]}
-            onSortingChange={() => undefined}
-            allowSorting={false}
-            groupByDay
-            handleEdit={edit}
-            renderRowActions={(activity) => {
-              const row = activityById.get(activity.id);
-              if (!row?.editable || isBalanceHidden)
-                return <span className="text-muted-foreground text-xs">Read only</span>;
-              return (
-                <div className="flex justify-end gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={Boolean(editor) || remove.isPending}
-                    onClick={() => edit(activity)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={Boolean(editor) || remove.isPending}
-                    onClick={() => {
-                      if (window.confirm("Delete this activity?")) remove.mutate(row.id);
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              );
-            }}
-            hasNextPage={rows.hasNextPage}
-            isFetching={rows.isFetching}
-            isFetchingNextPage={rows.isFetchingNextPage}
-            hasLoadMoreError={rows.isFetchNextPageError}
-            onLoadMore={() => void rows.fetchNextPage()}
-          />
-        )}
-      </section>
+      {message && <p role="status" className="text-sm">{message}</p>}
+      {editor && !isBalanceHidden && <ActivityEditor key={editor === "new" ? "new" : editor.id} account={account} row={editor === "new" ? undefined : editor} done={() => setEditor(null)} saved={() => { setEditor(null); setMessage("Activity saved. Rebuild the portfolio to update derived valuations."); refresh(); }} />}
+      <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_minmax(18rem,0.7fr)]">
+        <section className="workspace-panel min-w-0" aria-label="Activity list">
+          <RequestError error={rows.error} />
+          {rows.isError && <Button variant="outline" onClick={() => void rows.refetch()}>Retry loading activities</Button>}
+          {rows.isPending && <p role="status">Loading activities…</p>}
+          {rows.isSuccess && !items.length && <p>No matching activities.</p>}
+          {groups.map(([day, dayRows]) => <section key={day} aria-label={dates.formatCalendarDate(day)}>
+            <h2 className="text-muted-foreground border-border border-b py-2 text-sm font-medium">{dates.formatCalendarDate(day)}</h2>
+            <ul className="divide-border divide-y">{dayRows.map((row) => <li key={row.id}>
+              <button type="button" aria-pressed={row.id === selectedId} className="hover:bg-muted/40 focus-visible:outline-ring flex w-full min-w-0 items-center justify-between gap-3 rounded px-2 py-3 text-start focus-visible:outline-2" onClick={(event) => { returnFocus.current = event.currentTarget; setSelectedId(row.id); }}>
+                <span className="min-w-0"><span className="block truncate font-medium">{row.activityType.replaceAll("_", " ")}{row.assetSymbol && ` · ${row.assetSymbol}`}</span><span className="text-muted-foreground block text-xs">{row.status}{row.needsReview ? " · Needs review" : ""}</span></span>
+                <span className="shrink-0 text-end text-sm tabular-nums">{isBalanceHidden ? "Hidden" : row.amount != null ? amounts.formatAmount(row.amount, row.currency) : row.quantity != null && row.unitPrice != null ? `${row.quantity} × ${amounts.formatAmount(row.unitPrice, row.currency)}` : "Unavailable"}</span>
+              </button>
+            </li>)}</ul>
+          </section>)}
+          {rows.hasNextPage && <Button className="mt-3" variant="outline" disabled={rows.isFetchingNextPage} onClick={() => void rows.fetchNextPage()}>Load more activities</Button>}
+        </section>
+        {!mobile && <aside className="workspace-panel min-w-0 self-start" aria-label="Selected activity">{detail ?? <p className="text-muted-foreground text-sm">Select an activity to view details.</p>}</aside>}
+      </div>
+      {mobile && <Dialog open={Boolean(selected)} onOpenChange={(open) => { if (!open) closeDetails(); }}><DialogContent><DialogTitle>Activity details</DialogTitle>{detail}</DialogContent></Dialog>}
     </>
   );
 }
@@ -509,27 +399,43 @@ export function Ledger({
   initialArchived?: boolean;
 }) {
   const [archived, setArchived] = useState(initialArchived);
-  const [selected, setSelected] = useState(accountId);
+  const [params, setParams] = useSearchParams();
+  const selected = accountId || params.get("account") || "";
+  const setSelected = (id: string) => setParams((current) => {
+    if (id) current.set("account", id); else current.delete("account");
+    return current;
+  });
   const accounts = useLedgerAccounts(archived);
+  const { snapshot } = usePortfolioSnapshot();
+  const { isBalanceHidden } = useBalancePrivacy();
+  const amounts = useAmountFormatting();
+  const dates = useDateFormatting();
   const choices = accounts.data?.pages.flatMap((page) => page.items) ?? [];
   const account =
-    choices.find((item) => item.id === selected) ?? (accountId ? undefined : choices[0]);
+    choices.find((item) => item.id === selected) ?? (selected ? undefined : choices[0]);
   const fixed = Boolean(accountId);
   return (
     <div className="grid gap-5">
-      <h1 className="workspace-title">
-        {fixed ? (account?.name ?? "Account activities") : "Activities"}
-      </h1>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="workspace-title">
+          {fixed ? (account?.name ?? "Account activities") : "Activities"}
+        </h1>
+        <PrivacyToggle />
+      </header>
       {fixed && account && (
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="workspace-panel flex flex-wrap items-center gap-4">
           <span>
             {account.currency}
             {archived ? " · Archived" : " · Active"}
           </span>
-          {!archived && (
-            <Link className="underline" to={`/import?account=${account.id}`}>
-              Import into this account
-            </Link>
+          {snapshot.data?.accounts.find((item) => item.accountId === account.id) && snapshot.data.baseCurrency && (
+            <span>
+              Published value ({snapshot.data.baseCurrency === account.currency ? "native" : `converted to ${snapshot.data.baseCurrency}`}){" "}
+              {isBalanceHidden ? "Hidden" : (() => {
+                const value = snapshot.data.accounts.find((item) => item.accountId === account.id)?.summary.netWorth;
+                return value == null ? "Unavailable" : amounts.formatAmount(value, snapshot.data.baseCurrency!);
+              })()}{snapshot.data.asOf ? ` · ${dates.formatCalendarDate(snapshot.data.asOf)}` : ""}
+            </span>
           )}
           {!archived && (
             <Link className="underline" to={`/holdings?account=${account.id}`}>
@@ -539,6 +445,7 @@ export function Ledger({
           <Link className="underline" to="/activities">
             All activities
           </Link>
+          <Link className="underline" to="/settings/accounts">Back to accounts</Link>
         </div>
       )}
       {!fixed && (
@@ -564,6 +471,7 @@ export function Ledger({
               value={account?.id ?? ""}
               onChange={(event) => setSelected(event.target.value)}
             >
+              {selected && !account && <option value="">Selected account unavailable or not yet loaded</option>}
               {!choices.length && <option value="">No accounts available</option>}
               {choices.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -580,11 +488,11 @@ export function Ledger({
           )}
         </div>
       )}
-      {fixed && !account && accounts.isPending && <p role="status">Loading account…</p>}
+      {selected && !account && accounts.isPending && <p role="status">Loading account…</p>}
       {fixed && !account && accounts.hasNextPage && (
         <Button onClick={() => void accounts.fetchNextPage()}>Load account</Button>
       )}
-      {fixed && !account && accounts.isSuccess && !accounts.hasNextPage && (
+      {selected && !account && accounts.isSuccess && !accounts.hasNextPage && (
         <p>Account unavailable.</p>
       )}
       {account && <AccountLedger key={account.id} account={account} />}
