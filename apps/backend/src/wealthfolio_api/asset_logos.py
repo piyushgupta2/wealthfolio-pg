@@ -58,7 +58,8 @@ def yahoo_logo_quote(page, symbol, exchanges, currency):
 
 
 def refresh_yahoo_logos(assets, job, token, now):
-    from .market_provider import YAHOO_EXCHANGES, download, yahoo_symbol
+    from .market_data import transport
+    from .market_data.yahoo import YAHOO_EXCHANGES, yahoo_symbol
 
     us_exchanges = frozenset().union(*(YAHOO_EXCHANGES[venue] for venue in ("XNAS", "XNYS", "ARCX")))
     due = {}
@@ -78,7 +79,7 @@ def refresh_yahoo_logos(assets, job, token, now):
     updates = []
     for (symbol, venue, currency), rows in roster[:LOGO_LOOKUP_LIMIT]:
         try:
-            page = download(f"{YAHOO_QUOTE}{quote(symbol, safe='')}/", headers=YAHOO_HEADERS)
+            page = transport.download(f"{YAHOO_QUOTE}{quote(symbol, safe='')}/", headers=YAHOO_HEADERS)
             metadata = yahoo_logo_quote(page, symbol, YAHOO_EXCHANGES.get(venue, us_exchanges), currency)
         except (OSError, ValueError):
             metadata = None

@@ -6,7 +6,8 @@ from datetime import date
 
 from .ledger import LedgerError, UTC
 from .legacy_sqlite import mapped_id, no_sidecar, old_instant
-from .market import MarketPoint, MarketStore, key_parts
+from .market_data.observations import MarketPoint
+from .market_data.store import MarketStore, key_parts
 from .models import SUPPORTED_CURRENCIES
 
 

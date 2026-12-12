@@ -11,7 +11,7 @@ from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 
-from .assistant_routes import Summary, published_summary
+from .assistant_summary import Summary, published_summary
 from .health_routes import collect_issues
 from .imports import local_store
 from .ledger import LedgerError, LedgerStore

@@ -36,6 +36,13 @@ Use same-origin HTTPS for React and `/api/v1`. Serve Vite's hashed assets as sta
 
 Use a single owner identity. The proposed default is managed authentication at the deployment boundary and a local-only identity in development. The server verifies or trusts the owner identity only through the protected entry point. FastAPI and batch jobs use server credentials and Application Default Credentials for Firestore. The browser uses the web session and calls FastAPI. Restrict database access to the server identities, since the server SDK uses IAM. Keep provider credentials outside portfolio documents, with Secret Manager as a GCP deployment option. [Firestore server SDK permissions](https://firebase.google.com/docs/firestore/security/iam) · [Cloud Run service identity](https://docs.cloud.google.com/run/docs/securing/service-identity)
 
+### Backend code ownership
+
+- [Market data](src/wealthfolio_api/market_data) owns provider adapters, refresh policy, and quote storage. The market job command sets up Firestore and supplies intraday reporting to the refresh workflow.
+- [Portfolio](src/wealthfolio_api/portfolio) owns rebuild inputs, pure valuation and accounting, and snapshot staging and publication. Published reads are shared by reporting, planning, and the assistant.
+- [Reporting](src/wealthfolio_api/reporting) owns dashboard responses and intraday samples. The routes and workers call shared backend operations directly.
+- [Job claims](src/wealthfolio_api/jobs.py) and [job dispatch](src/wealthfolio_api/job_dispatch.py) implement the execution contract shared by refresh and rebuild.
+
 ## Firestore schema
 
 Use `portfolios/main` as the fixed workspace root. IDs are opaque or deterministically derived from stable source identifiers. Store amounts, quantities, quotes, and rates as canonical decimal strings. Use UTC timestamps for instants and an explicit `YYYY-MM-DD` key for valuation and trading days. Retain source and override fields where they affect accounting, even when their original integration is outside scope.
@@ -71,7 +78,7 @@ Use a starting payload target of about **256 KiB** for history and large pages, 
 3. In a short transaction, verify that the execution still owns the claim and that `input_revision` matches the captured revision. Publish the new version and its input revision together. On failure or a concurrent edit, continue serving the previous complete version and leave the new inputs pending.
 4. Keep the published version, its previous complete version, and any active build. After a grace period, delete obsolete or failed versions in bounded batches, including their subcollection documents. Each version owns its payloads, so cleanup can operate by version ID.
 
-Use an expiring claim with an execution token so a timed-out worker cannot publish after a replacement claims the work. Provider requests and calculation run outside Firestore transactions. Start with full versions and add incremental recalculation or bucket reuse only if measured reads, writes, memory, or freshness exceed the agreed limits. This boundary addresses the mixed-publication case demonstrated in the existing storage test. [Portfolio publication](src/wealthfolio_api/portfolio.py) · [Projection tests](tests/test_portfolio.py) · [Firestore transactions](https://firebase.google.com/docs/firestore/transaction-data-contention)
+Use an expiring claim with an execution token so a timed-out worker cannot publish after a replacement claims the work. Provider requests and calculation run outside Firestore transactions. Start with full versions and add incremental recalculation or bucket reuse only if measured reads, writes, memory, or freshness exceed the agreed limits. This boundary addresses the mixed-publication case demonstrated in the existing storage test. [Portfolio publication](src/wealthfolio_api/portfolio/projections.py) · [Projection tests](tests/test_portfolio.py) · [Firestore transactions](https://firebase.google.com/docs/firestore/transaction-data-contention)
 
 ## Frontend data access
 
@@ -117,7 +124,7 @@ A separately installed MCP stdio process exposes read-only portfolio or data-hea
 | Large imports and migration | Stream source rows in bounded chunks and preserve checkpoint or idempotency information so a retry resumes safely. A small interactive CSV import can use the API when it fits the request budget. The staging mechanism for large web uploads is open. |
 | Cleanup | Prune whole obsolete calculation versions in batches against the daily delete budget. Latest quote documents are updated in place, and Python checks their freshness. |
 
-A regular quote check updates the latest market view. Historical writes cover daily closes and explicit corrections. Use one expiring quote-refresh claim to coalesce scheduled and on-demand runs. An explicit request can bypass cache freshness when provider limits allow. If dispatch or execution fails, report the failure and keep the stored quotes available. Size provider calls separately from Firestore operations. A provider that requires one request per instrument could receive 9,400 calls in a 94-cycle day with 100 instruments. [Market refresh job](src/wealthfolio_api/market_job.py) · [Market cache](src/wealthfolio_api/market.py) · [Cloud Run job retries](https://docs.cloud.google.com/run/docs/jobs-retries)
+A regular quote check updates the latest market view. Historical writes cover daily closes and explicit corrections. Use one expiring quote-refresh claim to coalesce scheduled and on-demand runs. An explicit request can bypass cache freshness when provider limits allow. If dispatch or execution fails, report the failure and keep the stored quotes available. Size provider calls separately from Firestore operations. A provider that requires one request per instrument could receive 9,400 calls in a 94-cycle day with 100 instruments. [Market refresh job](src/wealthfolio_api/market_job.py) · [Market cache](src/wealthfolio_api/market_data/store.py) · [Cloud Run job retries](https://docs.cloud.google.com/run/docs/jobs-retries)
 
 Yahoo Finance is the default equity and ETF provider on supported venues. The job
 uses the public chart endpoint without an API key, validates exchange and currency,

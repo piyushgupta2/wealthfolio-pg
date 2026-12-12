@@ -13,7 +13,8 @@ from google.cloud import firestore
 
 from .imports import local_store
 from .ledger import LedgerError, LedgerStore
-from .portfolio import ProjectionStore, rebuild
+from .portfolio.projections import ProjectionStore
+from .portfolio.rebuild import rebuild
 from .observed_migration import import_observed
 
 

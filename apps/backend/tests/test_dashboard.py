@@ -7,12 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from wealthfolio_api.auth import AccessConfig
-from wealthfolio_api.dashboard_routes import aggregate_positions, live_rate, net_worth_totals, source_freshness
+from wealthfolio_api.reporting.routes import aggregate_positions, source_freshness
+from wealthfolio_api.portfolio.valuation import live_rate, net_worth_totals
 from wealthfolio_api.main import create_app
-from wealthfolio_api.intraday import capture
+from wealthfolio_api.reporting.intraday import capture
 from wealthfolio_api.jobs import Job
 from wealthfolio_api.performance import Day, annualized_money_weighted, downsample, measure
-from wealthfolio_api.portfolio import rebuild
+from wealthfolio_api.portfolio.rebuild import rebuild
 
 ORIGIN = "http://127.0.0.1:8000"
 HEADERS = {"Origin": ORIGIN}

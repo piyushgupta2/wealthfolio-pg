@@ -12,13 +12,15 @@ from fastapi import APIRouter, Query, Request, Response
 from google.cloud.firestore_v1.base_query import FieldFilter
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from .dashboard_routes import allocation_data, overview_inputs
+from .portfolio.published import overview_inputs
+from .portfolio.valuation import allocation_data
 from .holdings import PRECISION, ZERO, number, scalar
 from .ledger import LedgerError, day_start
 from .ledger_models import Exact
-from .market import MarketStore
+from .market_data.store import MarketStore
 from .models import ApiModel, Currency
-from .portfolio import MonthPrices, ProjectionStore, iterate
+from .portfolio.inputs import MonthPrices, iterate
+from .portfolio.projections import ProjectionStore
 from .store import READ_OPTIONS, in_transaction
 
 routes = APIRouter(prefix="/api/v1/planning")
@@ -176,7 +178,7 @@ def rebalance(request: Request, version: Annotated[str, Query(pattern=r"^[0-9a-f
     with localcontext() as context:
         context.prec = PRECISION
         _, classes, _, _, _ = allocation_data(accounts, holdings, currency, {}, info["as_of"])
-        values = {row.kind: number(row.value) for row in classes}
+        values = {row["kind"]: number(row["value"]) for row in classes}
         for account in accounts:
             if account["summary"]["net_worth"] is None:
                 return Worksheet(version=version, currency=currency, total=None, rows=[])

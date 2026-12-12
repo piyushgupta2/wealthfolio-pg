@@ -4,40 +4,20 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import Field, StringConstraints, model_validator
 
-from .ledger import LedgerError, digest, document_id
-from .ledger_models import Exact
-from .models import ApiModel, Currency
-from .portfolio import ProjectionStore, months
-from .market_routes import DispatchReceipt, JobStatus, dispatch
-from .store import READ_OPTIONS, in_transaction
+from ..ledger import LedgerError, digest
+from ..models import ApiModel
+from ..market_data.store import months
+from .observations import Observation, write_observation
+from .projections import ProjectionStore
+from ..job_dispatch import dispatch
+from ..job_schemas import DispatchReceipt, JobStatus
+from ..store import READ_OPTIONS, in_transaction
 
 routes = APIRouter(prefix="/api/v1/portfolio")
 UTC = timezone.utc
 MAX_PAGE = 100
 CostBasis = Literal["FIFO", "LIFO", "HIFO", "WAC"]
-
-
-class ObservedPosition(ApiModel):
-    asset_id: Annotated[str, StringConstraints(min_length=1, max_length=64)]
-    quantity: Exact
-    basis: Exact | None = None
-    currency: Currency
-
-
-class Observation(ApiModel):
-    positions: Annotated[list[ObservedPosition], Field(max_length=200)]
-    cash: Annotated[dict[Currency, Exact], Field(max_length=20)]
-    contributions: Annotated[dict[Currency, Exact], Field(max_length=20)]
-
-    @model_validator(mode="after")
-    def validate_assets(self):
-        if len({row.asset_id for row in self.positions}) != len(self.positions):
-            raise ValueError("Include each instrument once.")
-        if any(not document_id(row.asset_id) for row in self.positions):
-            raise ValueError("An instrument ID is invalid.")
-        return self
 
 
 class ReviewedObservation(Observation):
@@ -114,43 +94,6 @@ def change_observation(request, account_id, day, body, expected_version, confirm
         raise LedgerError(422, "Confirm clearing the snapshot before saving an empty observation.")
     write_observation(request.app.state.store, str(account_id), day, body, expected_version=expected_version)
     return Response(status_code=204)
-
-
-def write_observation(store, account_id, day, body, *, origin=None, dry_run=False, expected_version=None):
-    day = day.isoformat()
-    ref = store.workspace.collection("observedSnapshots").document(digest([account_id, day]))
-    values = None if body is None else body.model_dump() | {"account_id": account_id, "day": day}
-
-    def apply(tx):
-        account = store.account(account_id, tx, writable=origin is None)
-        if account.get("tracking_mode") != "HOLDINGS":
-            raise LedgerError(422, "Set the account tracking mode to Holdings first.")
-        snapshot = ref.get(transaction=tx, **READ_OPTIONS)
-        current = snapshot.to_dict()
-        version = snapshot.update_time.isoformat() if snapshot.exists else "new"
-        if expected_version is not None and (expected_version != version or body is None and not snapshot.exists):
-            raise LedgerError(409, "This snapshot changed. Reload it before saving or deleting.")
-        if current is None and values is None or current and values and all(
-            current.get(key) == value for key, value in values.items()
-        ):
-            return False
-        if origin and current:
-            raise LedgerError(409, "A different observation already exists on that date.")
-        if body:
-            assets = [store.assets.document(row.asset_id) for row in body.positions]
-            if any(not item for item in store._many(assets, tx).values()):
-                raise LedgerError(422, "Choose existing instruments for the snapshot.")
-            if not dry_run:
-                if origin:
-                    values["legacy_source"] = origin
-                tx.set(ref, (current or {}) | values)
-        elif not dry_run:
-            tx.delete(ref)
-        if not dry_run:
-            store._advance_revision(tx)
-        return not dry_run
-
-    return in_transaction(store.client, apply)
 
 
 class DailyValue(ApiModel):

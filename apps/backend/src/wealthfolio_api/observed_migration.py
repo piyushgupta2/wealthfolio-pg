@@ -7,7 +7,7 @@ from datetime import date
 
 from .ledger import LedgerError
 from .legacy_sqlite import mapped_id, no_sidecar
-from .portfolio_routes import Observation, write_observation
+from .portfolio.observations import Observation, write_observation
 
 
 def import_observed(store, source, workspace, after, *, dry_run):

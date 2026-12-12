@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from wealthfolio_api.auth import AccessConfig
 from wealthfolio_api.main import create_app
-from wealthfolio_api.portfolio import rebuild
+from wealthfolio_api.portfolio.rebuild import rebuild
 
 
 def test_planning_slices_use_published_holdings_and_posted_ledger(monkeypatch):

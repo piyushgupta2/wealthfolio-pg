@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from wealthfolio_api.auth import AccessConfig
 from wealthfolio_api.main import create_app
-from wealthfolio_api.portfolio import rebuild
+from wealthfolio_api.portfolio.rebuild import rebuild
 
 
 def test_linked_balance_sheet_publication_and_health_repair(monkeypatch):

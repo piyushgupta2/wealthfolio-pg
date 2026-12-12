@@ -2,15 +2,13 @@
 
 import hashlib
 import re
-from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from google.cloud.firestore_v1.base_query import FieldFilter
 
-from .ledger import LedgerError, digest, document_id
-from .ledger_models import exact_value
-from .models import SUPPORTED_CURRENCIES
-from .store import READ_OPTIONS, in_transaction
+from ..ledger import LedgerError, digest, document_id
+from ..models import SUPPORTED_CURRENCIES
+from ..store import READ_OPTIONS, in_transaction
 
 GROUPS = 4
 MAX_HISTORY_DAYS = 366
@@ -28,28 +26,6 @@ def key_parts(key):
         if first in SUPPORTED_CURRENCIES and second in SUPPORTED_CURRENCIES and first != second:
             return kind, first, second
     raise LedgerError(422, "Choose a price instrument or currency pair.")
-
-
-def market_value(value):
-    value = exact_value(value)
-    if value.startswith("-") or value == "0":
-        raise ValueError("A market price or exchange rate must be positive.")
-    return value
-
-
-@dataclass(frozen=True)
-class MarketPoint:
-    key: str
-    value: str
-    day: date
-    observed_at: datetime
-    source: str
-
-    def record(self):
-        return {
-            "value": market_value(self.value), "day": self.day.isoformat(),
-            "observed_at": self.observed_at, "source": self.source,
-        }
 
 
 def months(start, end):

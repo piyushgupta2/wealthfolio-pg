@@ -12,10 +12,11 @@ from wealthfolio_api.auth import AccessConfig
 from wealthfolio_api.jobs import Job
 from wealthfolio_api.ledger import LedgerError
 from wealthfolio_api.main import create_app
-from wealthfolio_api.market import MarketPoint, MarketStore
+from wealthfolio_api.market_data.observations import MarketPoint
+from wealthfolio_api.market_data.store import MarketStore
 from wealthfolio_api.market_job import execute
 from wealthfolio_api.market_migration import import_overrides
-from wealthfolio_api.market_provider import equity_batch, intraday_fx_quote
+from wealthfolio_api.market_data.twelve_data import equity_batch, intraday_fx_quote
 
 UTC = timezone.utc
 ORIGIN = "http://127.0.0.1:8000"
@@ -29,12 +30,12 @@ def test_intraday_fx_quote_validates_pair_and_observation(monkeypatch):
         assert url.endswith("/exchange_rate") and params == {"symbol": "INR/USD"}
         assert headers == {"Authorization": "apikey synthetic-key"}
         return {"symbol": "INR/USD", "rate": "0.012345", "timestamp": int(now.timestamp())}
-    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", response)
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.json_data", response)
     point = intraday_fx_quote("INR", "USD", "synthetic-key")
     assert (point.key, point.value, point.observed_at, point.source) == (
         "fx:INR-USD", "0.012345", now, "twelve-data-fx"
     )
-    monkeypatch.setattr("wealthfolio_api.market_provider.json_data",
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.json_data",
                         lambda *_: {"symbol": "USD/INR", "rate": "83", "timestamp": int(now.timestamp())})
     with pytest.raises(ValueError, match="invalid currency pair"):
         intraday_fx_quote("INR", "USD", "synthetic-key")
@@ -57,8 +58,8 @@ def test_intraday_fx_uses_separate_bounded_credits(monkeypatch):
         calls.append((base, currency))
         now = datetime.now(UTC)
         return MarketPoint("fx:INR-USD", "0.012", now.date(), now, "twelve-data-fx")
-    monkeypatch.setattr("wealthfolio_api.market_job.fx_quotes", reference)
-    monkeypatch.setattr("wealthfolio_api.market_job.intraday_fx_quote", live)
+    monkeypatch.setattr("wealthfolio_api.market_data.refresh.fx_quotes", reference)
+    monkeypatch.setattr("wealthfolio_api.market_data.refresh.intraday_fx_quote", live)
     app = create_app(config=AccessConfig.from_env())
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
         assert http.put(API + "/settings", headers=HEADERS,
@@ -85,7 +86,7 @@ def test_refresh_requests_display_currency_even_without_foreign_accounts(monkeyp
         now = datetime.now(UTC)
         return [MarketPoint("fx:INR-USD", "0.012", now.date(), now, "fixture")]
 
-    monkeypatch.setattr("wealthfolio_api.market_job.fx_quotes", synthetic_fx)
+    monkeypatch.setattr("wealthfolio_api.market_data.refresh.fx_quotes", synthetic_fx)
     app = create_app(config=AccessConfig.from_env())
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
         assert http.put(API + "/settings", headers=HEADERS,
@@ -175,7 +176,7 @@ def test_twelve_data_batch_isolates_an_unavailable_symbol(monkeypatch):
             "MSFT": {"status": "error", "code": 404},
         }
 
-    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", read)
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.json_data", read)
     instruments = [(ticker, {"symbol": ticker, "venue": "XNAS", "currency": "USD"})
                    for ticker in ("AAPL", "MSFT")]
     points, failed = equity_batch("synthetic-key", instruments)
@@ -186,7 +187,7 @@ def test_twelve_data_batch_isolates_an_unavailable_symbol(monkeypatch):
 def test_yahoo_history_restores_pre_split_close_and_checks_venue(monkeypatch):
     from decimal import Decimal
 
-    from wealthfolio_api.market_provider import yahoo_history
+    from wealthfolio_api.market_data.yahoo import yahoo_history
 
     before = int(datetime(2020, 8, 28, 13, 30, tzinfo=UTC).timestamp())
     split = int(datetime(2020, 8, 31, 13, 30, tzinfo=UTC).timestamp())
@@ -202,7 +203,7 @@ def test_yahoo_history_restores_pre_split_close_and_checks_venue(monkeypatch):
             "events": {"splits": {"split": {"date": split, "numerator": 4, "denominator": 1}}},
         }]}}
 
-    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", read)
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.json_data", read)
     asset = {"symbol": "AAPL", "venue": "XNAS", "currency": "USD"}
     rows = yahoo_history("price:apple", asset, date(2020, 8, 28), date(2020, 8, 28))
     assert [(point.day, point.value, point.source) for point in rows] == [
@@ -246,8 +247,8 @@ def test_default_yahoo_refresh_publishes_quote_on_emulator(monkeypatch):
             + json.dumps({"status": 200, "body": body}) + "</script>"
         ).encode()
 
-    monkeypatch.setattr("wealthfolio_api.market_provider.download", download)
-    monkeypatch.setattr("wealthfolio_api.market_provider.json_data", read)
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.download", download)
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.json_data", read)
     app = create_app(config=AccessConfig.from_env())
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
         asset = http.post(API + "/assets", headers=HEADERS, json={
@@ -293,7 +294,7 @@ def test_default_mfapi_refresh_and_backfill_on_emulator(monkeypatch):
             ],
         }).encode()
 
-    monkeypatch.setattr("wealthfolio_api.market_provider.download", read)
+    monkeypatch.setattr("wealthfolio_api.market_data.transport.download", read)
     app = create_app(config=AccessConfig.from_env())
     with TestClient(app, base_url=ORIGIN, client=("127.0.0.1", 51000)) as http:
         for scheme in ("125497", "222222"):

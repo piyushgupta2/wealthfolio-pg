@@ -3,31 +3,19 @@
 import json
 import os
 import re
-from datetime import date
-from decimal import localcontext
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
 from pydantic import Field, StringConstraints
 from requests import RequestException, Session
 
-from .dashboard_routes import select_accounts
-from .holdings import PRECISION, ZERO, number, scalar
+from .assistant_summary import published_summary
 from .ledger import LedgerError, digest
 from .models import ApiModel
-from .portfolio import ProjectionStore
 
 routes = APIRouter(prefix="/api/v1/assistant")
 Topic = Literal["net_worth", "account_value"]
 Version = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
-
-
-class Summary(ApiModel):
-    as_of: date
-    currency: str
-    account_value: str | None
-    standalone_value: str | None
-    net_worth: str | None
 
 
 class Preview(ApiModel):
@@ -48,25 +36,6 @@ class ModelRequest(ApiModel):
 
 class ModelAnswer(ApiModel):
     text: Annotated[str, Field(max_length=4000)]
-
-
-def published_summary(store, version=None):
-    ref, _, info = ProjectionStore(store).version(version)
-    if ref is None:
-        raise LedgerError(409, "Publish the portfolio before requesting a summary.")
-    accounts = select_accounts(store, ref, None)
-    values = [number(row["summary"]["net_worth"]) for row in accounts]
-    # Matched asset and cash transfers remain in whole-portfolio value while in transit.
-    scopes = {row["account_id"] for row in accounts}
-    values.extend(number(value) for row in accounts for other, value in row["summary"].get("transit", {}).items()
-                  if other in scopes)
-    balance = number(info.get("balance_close", "0"))
-    with localcontext() as context:
-        context.prec = PRECISION
-        total = sum(values, ZERO) if all(value is not None for value in values) else None
-        net_worth = total + balance if total is not None and balance is not None else None
-    return ref.id, Summary(as_of=info["as_of"], currency=info["base_currency"],
-                           account_value=scalar(total), standalone_value=scalar(balance), net_worth=scalar(net_worth))
 
 
 def provider():

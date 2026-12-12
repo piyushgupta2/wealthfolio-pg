@@ -1,6 +1,5 @@
 """Owner-entered valuations and outstanding balances for standalone assets and debts."""
 
-from bisect import bisect_right
 from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -9,14 +8,14 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Request
 from pydantic import Field, StringConstraints, field_validator
 
-from .holdings import ZERO, number, scalar
+from .balance_records import MAX_ITEMS, records
+from .holdings import ZERO, number
 from .ledger import LedgerError
 from .ledger_models import Exact
 from .models import ApiModel, Currency
 from .store import READ_OPTIONS, in_transaction
 
 routes = APIRouter(prefix="/api/v1/balance-sheet")
-MAX_ITEMS = 40
 MAX_VALUES = 180
 Kind = Literal["PROPERTY", "VEHICLE", "COLLECTIBLE", "METALS", "OTHER", "LOAN"]
 
@@ -49,10 +48,6 @@ class UpdateValue(Valuation):
 class Item(CreateItem):
     version: int
     valuations: list[Valuation]
-
-
-def records(store):
-    return store.workspace.collection("balanceSheet")
 
 
 def local_today(store, tx=None):
@@ -124,22 +119,3 @@ def put_value(request: Request, id: UUID, data: UpdateValue):
         return current | changes
 
     return Item(id=id, **in_transaction(store.client, apply))
-
-
-class Balances:
-    def __init__(self, store):
-        self.rows = [(row["currency"], row["kind"] == "LOAN", [point["day"] for point in row["valuations"]],
-                      [number(point["value"]) for point in row["valuations"]])
-                     for doc in records(store).limit(MAX_ITEMS).get(**READ_OPTIONS) if (row := doc.to_dict())]
-
-    def start(self, end):
-        return min([end, *(date.fromisoformat(days[0]) for _, _, days, _ in self.rows)])
-
-    def value(self, day, prices):
-        amounts = {}
-        for currency, debt, days, values in self.rows:
-            index = bisect_right(days, day.isoformat()) - 1
-            if index >= 0:
-                amount = values[index]
-                amounts[currency] = amounts.get(currency, ZERO) + (-amount if debt else amount)
-        return scalar(prices.sum_fx(amounts, day, set()))

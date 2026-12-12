@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from wealthfolio_api import assistant_routes
 from wealthfolio_api.auth import AccessConfig
 from wealthfolio_api.main import create_app
-from wealthfolio_api.portfolio import rebuild
+from wealthfolio_api.assistant_summary import Summary
+from wealthfolio_api.portfolio.rebuild import rebuild
 
 
 def test_assistant_preview_and_opt_in_mcp_scope(monkeypatch):
@@ -78,7 +79,7 @@ def test_assistant_preview_and_opt_in_mcp_scope(monkeypatch):
                 assert [tool.name for tool in tools] == ["get_portfolio_summary"]
                 assert tools[0].annotations.read_only_hint is True
                 allowed = await client.call_tool("get_portfolio_summary", {})
-                assert assistant_routes.Summary.model_validate(allowed.structured_content).net_worth == "1000"
+                assert Summary.model_validate(allowed.structured_content).net_worth == "1000"
                 assert "Private account" not in str(allowed.structured_content)
                 denied = await client.call_tool("get_health_summary", {})
                 assert denied.is_error

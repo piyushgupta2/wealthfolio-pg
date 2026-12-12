@@ -18,15 +18,15 @@ from .auth import AccessConfig, authorize
 from .assistant_routes import routes as assistant_routes
 from .balance_sheet import routes as balance_routes
 from .health_routes import routes as health_routes
-from .dashboard_routes import routes as dashboard_routes
+from .reporting.routes import routes as dashboard_routes
 from .ledger import LedgerError, LedgerStore
 from .ledger_routes import routes as ledger_routes
-from .market_routes import routes as market_routes
+from .market_data.routes import routes as market_routes
 from .models import Account, AccountDetails, AccountPage, ArchiveAccount, CreateAccount
 from .models import SaveSettings, Settings
 from .planning_routes import routes as planning_routes
 from .portfolio_events import routes as portfolio_event_routes
-from .portfolio_routes import routes as portfolio_routes
+from .portfolio.routes import routes as portfolio_routes
 from .store import AccountConflict, AccountMissing
 
 API = "/api/v1"

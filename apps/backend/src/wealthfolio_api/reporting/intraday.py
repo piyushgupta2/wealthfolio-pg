@@ -5,19 +5,17 @@ from decimal import localcontext
 
 from google.cloud.firestore_v1.base_query import FieldFilter
 
-from .holdings import ONE, PRECISION, ZERO, number, scalar
-from .market import MarketStore
-from .portfolio import ProjectionStore
-from .store import READ_OPTIONS, in_transaction
+from ..holdings import ONE, PRECISION, ZERO, number, scalar
+from ..market_data.store import MarketStore
+from ..portfolio.published import display_rates, overview_inputs
+from ..portfolio.projections import ProjectionStore
+from ..portfolio.valuation import allocation_data, live_rate, net_worth_totals
+from ..store import READ_OPTIONS, in_transaction
 
 UTC = timezone.utc
 
 
 def capture(store, job, token, now=None):
-    # Import the existing versioned valuation functions without making the
-    # dashboard route responsible for scheduling or writes.
-    from .dashboard_routes import allocation_data, display_rates, live_rate, net_worth_totals, overview_inputs
-
     now = now or datetime.now(UTC)
     projection = ProjectionStore(store)
     ref, _, info = projection.version()

@@ -13,7 +13,8 @@ from wealthfolio_api.auth import AccessConfig
 from wealthfolio_api.holdings import Replay
 from wealthfolio_api.ledger import LedgerError
 from wealthfolio_api.main import create_app
-from wealthfolio_api.portfolio import ProjectionStore, rebuild
+from wealthfolio_api.portfolio.projections import ProjectionStore
+from wealthfolio_api.portfolio.rebuild import rebuild
 from wealthfolio_api.observed_migration import import_observed
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
