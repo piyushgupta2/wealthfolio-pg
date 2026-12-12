@@ -1,7 +1,7 @@
 import { useBalancePrivacy } from "@/hooks/use-balance-privacy";
 import { PrivacyToggle } from "@/components/privacy-toggle";
 import { balanceApi, balanceKinds, type BalanceItem } from "@/api/balance-sheet";
-import { dashboardApi } from "@/api/dashboard";
+import { marketPollInterval, portfolioQueries } from "@/features/portfolio/queries";
 import { marketApi } from "@/api/market";
 import { WorkspaceError } from "@/api/workspace";
 import { Button } from "@wealthfolio/ui/components/ui/button";
@@ -11,7 +11,7 @@ import { useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { CurrencySelect, Field, RequestError } from "./form-fields";
 import { formText } from "./form-text";
-import { usePortfolioSnapshot } from "./portfolio-snapshot";
+import { usePortfolioSnapshot } from "@/features/portfolio/publication";
 
 export function BalanceSheet() {
   const { isBalanceHidden } = useBalancePrivacy();
@@ -32,11 +32,7 @@ function BalanceSheetContent() {
   const amounts = useAmountFormatting();
   const dates = useDateFormatting();
   const publication = snapshot.data;
-  const overview = useQuery({
-    queryKey: ["dashboard", publication?.version, "balance-sheet-overview"],
-    queryFn: () => dashboardApi.overview(publication!.version!, { ids: [], benchmark: null }),
-    enabled: Boolean(publication?.version),
-  });
+  const overview = useQuery(portfolioQueries.overview(publication?.version));
   const [params, changeParams] = useSearchParams();
   const [kind, setKind] = useState<keyof typeof balanceKinds>("PROPERTY");
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -272,19 +268,22 @@ export function DataHealth() {
   const version = snapshot.data?.version;
   const checks = useQuery({ queryKey: ["health"], queryFn: balanceApi.health, staleTime: 0 });
   const sources = useQuery({
-    queryKey: ["health", "sources", version],
-    queryFn: () => dashboardApi.overview(version!, { ids: [], benchmark: null }),
-    enabled: Boolean(version),
-    refetchInterval: (query) => (query.state.data?.pollAfterSeconds ?? 3600) * 1000,
+    ...portfolioQueries.overview(version),
+    refetchInterval: marketPollInterval,
   });
   const refresh = useQuery({ queryKey: ["health", "market-status"], queryFn: marketApi.status });
   const direction = new URLSearchParams(location.search).get("dir");
   const freshness = sources.data?.sourceFreshness;
+  const refreshState = refresh.data?.state;
+  const refreshExpired = refreshState === "expired";
+  const refreshFailed = refreshState === "failed" || (refresh.data?.failed ?? 0) > 0;
+  const refreshHealthy = refresh.isSuccess && !refreshFailed &&
+    (refreshState === "idle" || refreshState === "complete");
   const allClear = checks.data?.issues.length === 0 && !checks.data.publicationChecksPending &&
-    !refresh.isError && refresh.data?.state !== "failed" && (refresh.data?.failed ?? 0) === 0 &&
+    refreshHealthy &&
     freshness?.length === 3 && freshness.every((source) => source.missing === 0 && ["current", "closed", "not_required"].includes(source.status));
-  const statusLabels = { current: "Current", closed: "Market closed · expected", not_required: "Not required", overdue: "Overdue", unavailable: "Unavailable", unknown: "Status unknown" } as const;
-  const sourceLabels = { fx: "Exchange rates", stocks: "Stocks", funds: "Mutual fund NAV" } as const;
+  const statusLabels: Partial<Record<string, string>> = { current: "Current", closed: "Market closed · expected", not_required: "Not required", overdue: "Overdue", unavailable: "Unavailable", unknown: "Status unknown" };
+  const sourceLabels: Partial<Record<string, string>> = { fx: "Exchange rates", stocks: "Stocks", funds: "Mutual fund NAV" };
   const instant = (value: string) => `${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(value))} UTC`;
   return (
     <div className="grid gap-5">
@@ -294,14 +293,17 @@ export function DataHealth() {
         <h2 className="font-semibold">Latest complete valuation</h2>
         <p>{snapshot.data?.asOf ? `Valued as of ${snapshot.data.asOf}` : "No valuation published"}</p>
         {refresh.data?.state === "complete" && refresh.data.updatedAt && <p className="text-muted-foreground text-sm">Last completed market refresh: {instant(refresh.data.updatedAt)} · {refresh.data.completed} completed, {refresh.data.failed} failed</p>}
-        {refresh.data && (refresh.data.state === "failed" || refresh.data.failed > 0) && <p role="alert" className="text-destructive text-sm">The latest market refresh had failures. <Link className="underline" to="/markets">Review market data</Link>.</p>}
+        {(refreshExpired || refreshFailed) && <p role="alert" className="text-destructive text-sm">
+          {refreshExpired ? "The latest market refresh expired." : "The latest market refresh had failures."}{" "}
+          <Link className="underline" to="/markets">Review market data</Link>.
+        </p>}
       </section>
       <section className="grid gap-3 sm:grid-cols-3" aria-label="Market source health">
         {!version && <p>Publish a portfolio to check its required sources.</p>}
         {version && sources.isPending && <p role="status">Checking market sources…</p>}
         {freshness?.map((source) => <article className="workspace-panel grid content-start gap-2" key={source.kind}>
-          <h2 className="font-semibold">{sourceLabels[source.kind]}</h2>
-          <p className={source.status === "overdue" || source.status === "unavailable" ? "text-destructive" : "text-muted-foreground"}>{source.kind === "funds" && source.status === "closed" ? "Within expected NAV schedule" : statusLabels[source.status]}</p>
+          <h2 className="font-semibold">{sourceLabels[source.kind] ?? source.kind}</h2>
+          <p className={source.status === "overdue" || source.status === "unavailable" ? "text-destructive" : "text-muted-foreground"}>{source.kind === "funds" && source.status === "closed" ? "Within expected NAV schedule" : (statusLabels[source.status] ?? "Status unknown")}</p>
           <p className="text-muted-foreground text-sm">{source.oldestDay ? `Effective ${source.oldestDay}${source.newestDay && source.newestDay !== source.oldestDay ? ` to ${source.newestDay}` : ""}` : "Effective date unavailable"}</p>
           {source.oldestObservedAt && <p className="text-muted-foreground text-sm">Observed {instant(source.oldestObservedAt)}{source.newestObservedAt && source.newestObservedAt !== source.oldestObservedAt ? ` to ${instant(source.newestObservedAt)}` : ""}</p>}
           {source.missing > 0 && <p className="text-sm">{source.missing} of {source.total} observations unavailable.</p>}

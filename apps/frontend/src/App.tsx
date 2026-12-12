@@ -1,17 +1,15 @@
 import { Toaster } from "@/components/sonner";
 import { PrivacyProvider } from "@/context/privacy-context";
-import { useAccounts } from "@/hooks/use-accounts";
 import { AppDirectionProvider } from "@/i18n/direction";
 import { SettingsProvider, useSettingsContext } from "@/lib/settings-provider";
-import { PortfolioPage } from "@/pages/dashboard/portfolio-page";
+import { PortfolioPage } from "@/features/portfolio/portfolio-page";
 import { AppSidebar } from "@/pages/layouts/navigation/app-sidebar";
 import type { NavLink, NavigationProps } from "@/pages/layouts/navigation/app-navigation";
 import Accounts from "@/pages/settings/accounts/accounts-page";
 import Appearance from "@/pages/settings/appearance/appearance-page";
 import { LanguageRegionSettings } from "@/pages/settings/general/language-region-settings";
 import { BalanceSheet, DataHealth } from "@/features/workspace/balance-sheet";
-import { RequestError } from "@/features/workspace/form-fields";
-import { Ledger } from "@/features/workspace/ledger";
+import { AccountLedgerRoute, Ledger } from "@/features/ledger/ledger";
 import { Settings } from "@/features/workspace/settings";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ApplicationShell, Icons, PageScrollContainer, TooltipProvider } from "@wealthfolio/ui";
@@ -24,7 +22,6 @@ import {
   NavLink as RouterLink,
   Route,
   Routes,
-  useParams,
 } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 
@@ -33,15 +30,15 @@ const Assistant = lazy(() =>
 );
 
 const Insights = lazy(() =>
-  import("@/features/workspace/dashboard").then((module) => ({ default: module.Dashboard })),
+  import("@/features/portfolio/insights").then((module) => ({ default: module.Dashboard })),
 );
 
 const Holdings = lazy(() =>
-  import("@/features/workspace/holdings").then((module) => ({ default: module.Holdings })),
+  import("@/features/holdings/holdings").then((module) => ({ default: module.Holdings })),
 );
 
 const LedgerImport = lazy(() =>
-  import("@/features/workspace/ledger-import").then((module) => ({ default: module.LedgerImport })),
+  import("@/features/ledger/ledger-import").then((module) => ({ default: module.LedgerImport })),
 );
 
 const Markets = lazy(() =>
@@ -49,7 +46,7 @@ const Markets = lazy(() =>
 );
 
 const Planning = lazy(() =>
-  import("@/features/workspace/planning").then((module) => ({ default: module.Planning })),
+  import("@/features/planning/planning").then((module) => ({ default: module.Planning })),
 );
 
 const queryClient = new QueryClient({
@@ -58,19 +55,6 @@ const queryClient = new QueryClient({
 
 function Frame({ children }: { children: ReactNode }) {
   return <div className="mx-auto w-full max-w-6xl px-4 py-6 md:px-8">{children}</div>;
-}
-
-function AccountDetails() {
-  const { id } = useParams();
-  const { accounts, isLoading, error } = useAccounts({
-    includeArchived: true,
-    filterActive: false,
-  });
-  const account = accounts.find((row) => row.id === id);
-  if (isLoading) return <p role="status">Loading account.</p>;
-  if (error) return <RequestError error={error} />;
-  if (!account) return <div className="grid gap-3"><p>Account unavailable.</p><Link className="underline" to="/settings/accounts">Back to accounts</Link></div>;
-  return <Ledger key={id} accountId={account.id} initialArchived={account.isArchived} />;
 }
 
 function GeneralSettings() {
@@ -205,7 +189,7 @@ function Layout() {
                 path="accounts/:id"
                 element={
                   <Frame>
-                    <AccountDetails />
+                    <AccountLedgerRoute />
                   </Frame>
                 }
               />

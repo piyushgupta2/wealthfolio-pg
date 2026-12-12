@@ -52,7 +52,8 @@ export function ResponsiveSelect({
   const { t } = useTranslation();
   const useIsMobileHook = useIsMobile ?? defaultUseIsMobile;
   const inSheetNavigation = useInSheetNavigation();
-  const isMobile = inSheetNavigation || displayMode === "mobile" || (displayMode === "auto" && useIsMobileHook());
+  const mobileViewport = useIsMobileHook();
+  const isMobile = inSheetNavigation || displayMode === "mobile" || (displayMode === "auto" && mobileViewport);
   const [open, setOpen] = React.useState(false);
 
   const selectedOption = React.useMemo(() => options.find((option) => option.value === value), [options, value]);

@@ -5,7 +5,6 @@ import {
   ColumnOrderState,
   SortingState,
   VisibilityState,
-  flexRender,
   getCoreRowModel,
   getFacetedRowModel,
   getFacetedUniqueValues,
@@ -19,13 +18,15 @@ import * as React from "react";
 import { cn } from "../../../lib/utils";
 import { Card } from "../card";
 import { Icons } from "../icons";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../table";
+import { TableCell, TableRow } from "../table";
+import { DataTableContent } from "./content";
 import { usePersistentState } from "../../../hooks/use-persistent-state";
 
 import type { DataTableFacetedFilterProps } from "./data-table-faceted-filter";
 import { mergeColumnOrder } from "./column-order";
 import { DataTableToolbar } from "./data-table-toolbar";
 
+export { DataTableContent } from "./content";
 export type { DataTableFacetedFilterProps } from "./data-table-faceted-filter";
 
 interface DataTableProps<TData, TValue> {
@@ -83,7 +84,12 @@ function collectLeafColumnIds<TData, TValue>(
   return ids;
 }
 
-export function DataTable<TData, TValue>({
+export function DataTable<TData, TValue>(props: DataTableProps<TData, TValue>) {
+  const scope = props.storageKey ? `stored:${props.storageKey}` : "local";
+  return <DataTableView key={scope} {...props} />;
+}
+
+function DataTableView<TData, TValue>({
   columns,
   data,
   searchBy,
@@ -106,39 +112,32 @@ export function DataTable<TData, TValue>({
   const { t } = useTranslation();
   const Frame = card ? Card : "div";
   const [rowSelection, setRowSelection] = React.useState({});
-  const [storedColumnVisibility, setColumnVisibility] = storageKey
-    ? usePersistentState<VisibilityState>(
-        `${storageKey}:column-visibility`,
-        defaultColumnVisibility || {},
-        fallbackStorageKey ? `${fallbackStorageKey}:column-visibility` : undefined,
-      )
-    : React.useState<VisibilityState>(defaultColumnVisibility || {});
+  const preferenceKey = (setting: string) => (storageKey ? `${storageKey}:${setting}` : undefined);
+  const fallbackKey = (setting: string) => (fallbackStorageKey ? `${fallbackStorageKey}:${setting}` : undefined);
+  const [storedColumnVisibility, setColumnVisibility] = usePersistentState<VisibilityState>(
+    preferenceKey("column-visibility"),
+    defaultColumnVisibility ?? {},
+    fallbackKey("column-visibility"),
+  );
   const columnVisibility = {
     ...(defaultColumnVisibility || {}),
     ...storedColumnVisibility,
   };
-  const [columnFilters, setColumnFilters] = storageKey
-    ? usePersistentState<ColumnFiltersState>(
-        `${storageKey}:column-filters`,
-        defaultColumnFilters || [],
-        fallbackStorageKey ? `${fallbackStorageKey}:column-filters` : undefined,
-      )
-    : React.useState<ColumnFiltersState>(defaultColumnFilters || []);
-  const [storedSorting, setSorting] = storageKey
-    ? usePersistentState<SortingState>(
-        `${storageKey}:sorting`,
-        defaultSorting || [],
-        fallbackStorageKey ? `${fallbackStorageKey}:sorting` : undefined,
-      )
-    : React.useState<SortingState>(defaultSorting || []);
-
-  const [columnOrder, setColumnOrder] = storageKey
-    ? usePersistentState<ColumnOrderState>(
-        `${storageKey}:column-order`,
-        [],
-        fallbackStorageKey ? `${fallbackStorageKey}:column-order` : undefined,
-      )
-    : React.useState<ColumnOrderState>([]);
+  const [columnFilters, setColumnFilters] = usePersistentState<ColumnFiltersState>(
+    preferenceKey("column-filters"),
+    defaultColumnFilters ?? [],
+    fallbackKey("column-filters"),
+  );
+  const [storedSorting, setSorting] = usePersistentState<SortingState>(
+    preferenceKey("sorting"),
+    defaultSorting ?? [],
+    fallbackKey("sorting"),
+  );
+  const [columnOrder, setColumnOrder] = usePersistentState<ColumnOrderState>(
+    preferenceKey("column-order"),
+    [],
+    fallbackKey("column-order"),
+  );
   const leafColumnIdsKey = collectLeafColumnIds(columns, false).join("\0");
   const effectiveColumnOrder = React.useMemo(
     () => (enableColumnReordering ? mergeColumnOrder(leafColumnIdsKey.split("\0").filter(Boolean), columnOrder) : []),
@@ -234,54 +233,30 @@ export function DataTable<TData, TValue>({
           scrollable ? "scroll-pt-13 isolate max-h-[calc(100dvh-9rem)] overflow-auto" : "overflow-clip",
         )}
       >
-        <Table containerClassName={scrollable ? "overflow-visible" : undefined}>
-          {/* Rows pass under a pinned header: give it an opaque surface (the card's, or
-              the look of bg-muted/50 on the page), and draw its bottom line on the
-              cells, since the collapsed row border scrolls away with the table. */}
-          <TableHeader
-            className={cn(
-              "sticky top-0 z-10",
-              card
-                ? "bg-card"
-                : scrollable
-                  ? "bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]"
-                  : "bg-muted/50",
-              scrollable && "[&_th]:shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0",
-            )}
-          >
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => {
-                  return (
-                    <TableHead key={header.id}>
-                      {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                    </TableHead>
-                  );
-                })}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {displayRows.length ? (
-              displayRows.map((row) => (
-                <TableRow key={row.id} data-state={row.getIsSelected() && "selected"}>
-                  {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                  ))}
-                </TableRow>
-              ))
-            ) : (
-              <TableRow>
-                <TableCell colSpan={columns.length} className="h-24 text-center">
-                  <div className="flex flex-col items-center justify-center">
-                    <Icons.FileText className="text-muted-foreground mb-2 h-10 w-10" />
-                    <p className="text-muted-foreground text-sm">{t("common:no_results_found", "No results found.")}</p>
-                  </div>
-                </TableCell>
-              </TableRow>
-            )}
-          </TableBody>
-        </Table>
+        <DataTableContent
+          table={table}
+          rows={displayRows}
+          containerClassName={scrollable ? "overflow-visible" : undefined}
+          headerClassName={cn(
+            "sticky top-0 z-10",
+            card
+              ? "bg-card"
+              : scrollable
+                ? "bg-[color-mix(in_srgb,var(--muted)_50%,var(--background))]"
+                : "bg-muted/50",
+            scrollable && "[&_th]:shadow-[inset_0_-1px_0_var(--border)] [&_tr]:border-b-0",
+          )}
+          empty={
+            <TableRow>
+              <TableCell colSpan={columns.length} className="h-24 text-center">
+                <div className="flex flex-col items-center justify-center">
+                  <Icons.FileText className="text-muted-foreground mb-2 h-10 w-10" />
+                  <p className="text-muted-foreground text-sm">{t("common:no_results_found", "No results found.")}</p>
+                </div>
+              </TableCell>
+            </TableRow>
+          }
+        />
       </Frame>
     </div>
   );

@@ -100,6 +100,7 @@ export const workspaceApi = {
     if (cursor) params.set("cursor", cursor);
     return request<AccountPage>(`/accounts?${params}`);
   },
+  getAccount: (id: string) => request<Account>(`/accounts/${encodeURIComponent(id)}`),
   createAccount: (data: CreateAccount) => request<Account>("/accounts", "POST", data),
   editAccount: (id: string, data: AccountDetails) =>
     request<Account>(`/accounts/${id}`, "PUT", data),

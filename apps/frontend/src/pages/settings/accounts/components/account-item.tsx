@@ -130,7 +130,6 @@ export function AccountItem({ account, platform, onEdit, onDelete, onArchive }: 
           </TooltipProvider>
         </span>
       }
-      children={<Link className="mt-1 inline-block text-xs underline" to={`/accounts/${account.id}`} aria-label={`View details for ${account.name}`}>View details</Link>}
       actions={
         <AccountOperations
           account={account}
@@ -139,7 +138,15 @@ export function AccountItem({ account, platform, onEdit, onDelete, onArchive }: 
           onArchive={onArchive}
         />
       }
-    />
+    >
+      <Link
+        className="mt-1 inline-block text-xs underline"
+        to={`/accounts/${account.id}`}
+        aria-label={`View details for ${account.name}`}
+      >
+        View details
+      </Link>
+    </SettingsListRow>
   );
 }
 

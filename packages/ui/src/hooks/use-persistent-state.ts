@@ -27,11 +27,12 @@ interface PersistentStateChangeDetail {
 }
 
 export function usePersistentState<T>(
-  key: string,
+  key: string | undefined,
   initialState: T,
   fallbackKey?: string,
 ): [T, Dispatch<SetStateAction<T>>] {
   const [state, setState] = useState<T>(() => {
+    if (key === undefined) return initialState;
     try {
       const storedValue =
         window.localStorage.getItem(key) ??
@@ -54,6 +55,7 @@ export function usePersistentState<T>(
       current.current = newState;
       setState(() => newState);
 
+      if (key === undefined) return;
       try {
         window.localStorage.setItem(key, JSON.stringify(newState));
       } catch (error) {
@@ -70,6 +72,7 @@ export function usePersistentState<T>(
 
   // Listen for changes from other instances (same page) and cross-tab storage events
   useEffect(() => {
+    if (key === undefined) return;
     // A screen kept hidden (React <Activity>) drops these listeners and adds
     // them back when it is shown again: read storage first, so a change another
     // screen made in between shows here too.

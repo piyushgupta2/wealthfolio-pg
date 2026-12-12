@@ -1,3 +1,4 @@
+import type { paths } from "./generated/dashboard-overview";
 import { request } from "./workspace";
 
 export interface PortfolioScope {
@@ -12,45 +13,9 @@ export interface SavedView {
   benchmark: string | null;
 }
 
-interface Allocation {
-  id: string;
-  label: string;
-  kind: string;
-  value: string | null;
-  weight: string | null;
-}
-
-export interface Overview {
-  version: string;
-  baseCurrency: string;
-  displayCurrency: string;
-  asOf: string;
-  publishedAt: string;
-  accounts: string[];
-  allocation: Allocation[];
-  byClass: Allocation[];
-  indicativeValue: string | null;
-  standaloneValue: string | null;
-  indicativeNetWorth: string | null;
-  publishedNetWorth: string | null;
-  netWorthChange: string | null;
-  publishedAccountValues: Record<string, string | null>;
-  sourceFreshness: {
-    kind: "fx" | "stocks" | "funds";
-    oldestDay: string | null;
-    newestDay: string | null;
-    oldestObservedAt: string | null;
-    newestObservedAt: string | null;
-    missing: number;
-    total: number;
-    sources: string[];
-    status: "not_required" | "overdue" | "unavailable" | "unknown" | "closed" | "current";
-  }[];
-  latestInputAt: string | null;
-  quoteRangeStart: string | null;
-  pollAfterSeconds: number;
-  notes: string[];
-}
+type OverviewOperation = paths["/api/v1/dashboard/overview"]["get"];
+type OverviewQuery = OverviewOperation["parameters"]["query"];
+export type Overview = OverviewOperation["responses"][200]["content"]["application/json"];
 
 export type PortfolioChart = "netWorth" | "twr" | "income";
 
@@ -96,9 +61,11 @@ export const dashboardApi = {
     if (currency) params.set("currency", currency);
     return request<Intraday>(`/dashboard/intraday?${params}`);
   },
-  overview: (version: string, scope: PortfolioScope, currency?: "INR" | "USD") => {
-    const params = scopeParams(version, scope);
-    if (currency) params.set("currency", currency);
+  overview: (version: OverviewQuery["version"], scope: PortfolioScope, currency?: NonNullable<OverviewQuery["currency"]>) => {
+    const query: OverviewQuery = { version, accountId: scope.ids, currency };
+    const params = new URLSearchParams({ version: query.version });
+    query.accountId?.forEach((id) => params.append("accountId", id));
+    if (query.currency) params.set("currency", query.currency);
     return request<Overview>(`/dashboard/overview?${params}`);
   },
   performance(

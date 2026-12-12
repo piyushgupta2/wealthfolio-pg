@@ -4,32 +4,12 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import * as React from "react";
 import { useTranslation } from "react-i18next";
 
+import { useIsMobile as useDefaultMobileViewport } from "../../hooks/use-mobile";
 import { cn } from "../../lib/utils";
 import { usePortalScopeProps } from "./portal-scope";
 import { Icons } from "./icons";
 import { Sheet, SheetContent } from "./sheet";
 import { OverlayViewport, overlayContentStyle } from "./overlay-viewport";
-
-// ============================================================================
-// Mobile Detection
-// ============================================================================
-
-function defaultUseIsMobile() {
-  const [isMobile, setIsMobile] = React.useState(false);
-
-  React.useEffect(() => {
-    const checkViewport = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-
-    checkViewport();
-    window.addEventListener("resize", checkViewport);
-
-    return () => window.removeEventListener("resize", checkViewport);
-  }, []);
-
-  return isMobile;
-}
 
 // Context for passing mobile detection
 interface DialogContextValue {
@@ -52,7 +32,7 @@ interface DialogProps extends DialogPrimitive.Root.Props {
 }
 
 function Dialog({ children, useIsMobile, ...props }: DialogProps) {
-  const useIsMobileHook = useIsMobile || defaultUseIsMobile;
+  const useIsMobileHook = useIsMobile ?? useDefaultMobileViewport;
   const isMobile = useIsMobileHook();
 
   const contextValue = React.useMemo(() => ({ isMobile }), [isMobile]);

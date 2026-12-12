@@ -5,7 +5,7 @@ import { Button } from "@wealthfolio/ui/components/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Field, RequestError } from "./form-fields";
-import { usePortfolioSnapshot } from "./portfolio-snapshot";
+import { usePortfolioSnapshot } from "@/features/portfolio/publication";
 
 const labels: Record<string, string> = {
   as_of: "Published date",
