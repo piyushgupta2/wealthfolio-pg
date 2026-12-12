@@ -23,3 +23,7 @@ test-results/
 .env.*
 !.env.example
 *.local
+
+# Generated local SpecAssay reports
+trace-manifest.json
+trace-manifest.v5beta.json

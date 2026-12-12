@@ -1,0 +1,24 @@
+name: SpecAssay traceability pilot
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  traceability:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check pilot traceability
+        run: bash .specify/extensions/specassay-check/scripts/check-traceability.sh
+      - name: Save traceability manifests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: specassay-traceability
+          path: trace-manifest*.json
+          if-no-files-found: warn

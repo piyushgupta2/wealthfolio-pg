@@ -1,7 +1,7 @@
 # SpecAssay Check config (edit after install)
 
 # Authoritative ID registry (usually the PRD)
-registry: "PRD.md"
+registry: "specs/012-quality-traceability/registry.md"
 
 # Optional display name in the trace-manifest (defaults to project directory name)
 target_name: ""
@@ -10,8 +10,8 @@ target_name: ""
 manifest_path: "trace-manifest.json"
 
 # Spec Kit feature artifacts (globs relative to project root)
-specs: "specs/**/spec.md"
-tasks: "specs/**/tasks.md"
+specs: "specs/012-quality-traceability/spec.md"
+tasks: "specs/012-quality-traceability/tasks.md"
 
 # Implementation + test trees (adjust per language/layout)
 src_globs:
