@@ -21,9 +21,10 @@ interface DashboardAccountsProps {
   accounts: Account[];
   currency: string;
   hidden: boolean;
+  values?: Record<string, string | null>;
 }
 
-export function DashboardAccounts({ accounts, currency, hidden }: DashboardAccountsProps) {
+export function DashboardAccounts({ accounts, currency, hidden, values }: DashboardAccountsProps) {
   const groups = new Map<string, Account[]>();
   for (const account of accounts) {
     const type = accountGroups.find((group) => group.type === account.accountType)?.type ?? "other";
@@ -45,8 +46,10 @@ export function DashboardAccounts({ accounts, currency, hidden }: DashboardAccou
           const members = groups.get(type);
           if (!members) return null;
           const total = sumAmounts(
-            members.map(({ summary }) =>
-              summary.netWorth == null ? null : Number(summary.netWorth),
+            members.map(({ accountId, summary }) =>
+              (values ? values[accountId] : summary.netWorth) == null
+                ? null
+                : Number(values ? values[accountId] : summary.netWorth),
             ),
           );
 
@@ -84,7 +87,9 @@ export function DashboardAccounts({ accounts, currency, hidden }: DashboardAccou
                     </Link>
                     <AmountDisplay
                       value={
-                        account.summary.netWorth == null ? null : Number(account.summary.netWorth)
+                        (values ? values[account.accountId] : account.summary.netWorth) == null
+                          ? null
+                          : Number(values ? values[account.accountId] : account.summary.netWorth)
                       }
                       currency={currency}
                       isHidden={hidden}

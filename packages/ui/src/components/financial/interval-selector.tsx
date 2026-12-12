@@ -6,7 +6,7 @@ import { cn } from "../../lib/utils";
 import { startOfYear, subDays, subMonths, subWeeks, subYears } from "date-fns";
 import React, { useCallback, useState } from "react";
 
-export type TimePeriod = "1D" | "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL";
+export type TimePeriod = "1D" | "1W" | "1M" | "3M" | "6M" | "YTD" | "1Y" | "2Y" | "5Y" | "ALL";
 export interface DateRange {
   from: Date | undefined;
   to: Date | undefined;
@@ -26,6 +26,7 @@ const intervalDescriptions: Record<TimePeriod, string> = {
   "6M": "past 6 months",
   YTD: "year to date",
   "1Y": "past year",
+  "2Y": "past 2 years",
   "5Y": "past 5 years",
   ALL: "All Time",
 };
@@ -67,6 +68,11 @@ const intervals: IntervalData[] = [
     calculateRange: (asOf) => ({ from: subYears(asOf, 1), to: asOf }),
   },
   {
+    code: "2Y",
+    description: intervalDescriptions["2Y"],
+    calculateRange: (asOf) => ({ from: subYears(asOf, 2), to: asOf }),
+  },
+  {
     code: "5Y",
     description: intervalDescriptions["5Y"],
     calculateRange: (asOf) => ({ from: subYears(asOf, 5), to: asOf }),
@@ -96,6 +102,8 @@ interface IntervalSelectorProps {
   storageKey?: string;
   /** Optional callback for haptic feedback */
   onHaptic?: () => void;
+  /** Restrict the options while retaining their standard order. */
+  periods?: readonly TimePeriod[];
 }
 
 const IntervalSelector: React.FC<IntervalSelectorProps> = ({
@@ -105,6 +113,7 @@ const IntervalSelector: React.FC<IntervalSelectorProps> = ({
   value,
   storageKey,
   onHaptic,
+  periods,
 }) => {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
@@ -136,11 +145,13 @@ const IntervalSelector: React.FC<IntervalSelectorProps> = ({
     [onIntervalSelect, storageKey, setPersistedValue, onHaptic, value],
   );
 
-  const items = intervals.map((interval) => ({
-    value: interval.code,
-    label: t("ui:interval.label." + interval.code, interval.code),
-    title: t("ui:interval." + interval.code, interval.description),
-  }));
+  const items = intervals
+    .filter((interval) => (periods ? periods.includes(interval.code) : interval.code !== "2Y"))
+    .map((interval) => ({
+      value: interval.code,
+      label: t("ui:interval.label." + interval.code, interval.code),
+      title: t("ui:interval." + interval.code, interval.description),
+    }));
 
   return (
     // data-no-swipe-drag: on a swipe page, a sideways drag scrolls the intervals instead of
