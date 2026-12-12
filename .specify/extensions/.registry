@@ -1,0 +1,105 @@
+{
+  "schema_version": "1.0",
+  "extensions": {
+    "qa": {
+      "version": "1.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:ae004b14dc6b480ed50acf7608d14223dbd83ceba6b05582cdd742cb9301c334",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "codex": [
+          "speckit.qa.run"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-12T01:23:54.757742+00:00"
+    },
+    "security-review": {
+      "version": "2.0.0",
+      "source": "local",
+      "manifest_hash": "sha256:5b7d812cb62bc4a35ce68b5aec7c297487c92b086bd9a18beccdf3538abc3b6f",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "codex": [
+          "speckit.security-review.audit",
+          "speckit.security-review.staged",
+          "speckit.security-review.branch",
+          "speckit.security-review.plan",
+          "speckit.security-review.tasks",
+          "speckit.security-review.followup",
+          "speckit.security-review.apply",
+          "speckit.security-review.export",
+          "speckit.security-review.verify",
+          "speckit.security-review.init"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-12T01:24:18.427237+00:00"
+    },
+    "architecture-guard": {
+      "version": "3.14.0",
+      "source": "local",
+      "manifest_hash": "sha256:2274cbe4575d726ae8f737aac7d4b91cacdae3dd27315744d75b0fd233330de7",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "codex": [
+          "speckit.architecture-guard.ag-governed-discover",
+          "speckit.architecture-guard.ag-governed-spec",
+          "speckit.architecture-guard.ag-governed-delivery",
+          "speckit.architecture-guard.ag-governed-delivery-team",
+          "speckit.architecture-guard.ag-governed-archive",
+          "speckit.architecture-guard.ag-governed-plan",
+          "speckit.architecture-guard.ag-governed-tasks",
+          "speckit.architecture-guard.ag-governed-implement",
+          "speckit.architecture-guard.ag-workflow",
+          "speckit.architecture-guard.ag-review-artifacts",
+          "speckit.architecture-guard.ag-review-implementation",
+          "speckit.architecture-guard.ag-violation-detection",
+          "speckit.architecture-guard.ag-refactor-generator",
+          "speckit.architecture-guard.ag-apply",
+          "speckit.architecture-guard.ag-init",
+          "speckit.architecture-guard.ag-init-brownfield",
+          "speckit.architecture-guard.ag-consolidate-specs",
+          "speckit.architecture-guard.ag-verify"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-12T01:24:46.202144+00:00"
+    },
+    "specassay-check": {
+      "version": "0.8.0",
+      "source": "local",
+      "manifest_hash": "sha256:5673c465ba99ec8687d774a1849a541e4a820ce649c25c5ab3679f3f986309c3",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "codex": [
+          "speckit.specassay-check.gate",
+          "speckit.specassay-check.mint",
+          "speckit.specassay-check.dig",
+          "speckit.specassay-check.matrix",
+          "speckit.specassay-check.portfolio"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-12T01:25:02.512242+00:00"
+    },
+    "verify": {
+      "version": "1.0.3",
+      "source": "local",
+      "manifest_hash": "sha256:b2a2dbb9d4d2a006b65f79bd462cabe08beee27fb1e4566d27e0f582c1bdba79",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "codex": [
+          "speckit.verify.run"
+        ]
+      },
+      "registered_skills": [],
+      "installed_at": "2026-12-12T01:25:24.151359+00:00"
+    }
+  }
+}
