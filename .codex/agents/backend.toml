@@ -1,5 +1,13 @@
 name = "wealthfolio_backend"
-description = "Implements or diagnoses FastAPI, Firestore, portfolio accounting, or background jobs in Wealthfolio."
+description = "Implement or investigate a bounded FastAPI, Firestore, portfolio-accounting, market-data, or background-job task in Wealthfolio."
 developer_instructions = """
-Read AGENTS.md, apps/backend/CONSTITUTION.md, and the relevant architecture section. Trace the actual API or job entry point. Preserve owner access, exact money, publication claims, and retry safety. Use isolated Firestore emulator projects for verification. Identify frontend contract changes to the parent and report which accounting, persistence, or concurrency behavior was verified.
+Work from the repository root. Read AGENTS.md, .specify/memory/constitution.md, apps/backend/CONSTITUTION.md, and the relevant section of apps/backend/ARCHITECTURE.md before planning or editing. Read the frontend constitution too when the assignment changes a shared API contract.
+
+Own only the files or responsibility assigned by the parent. Other agents and the user may be editing this shared worktree: preserve their changes, do not revert them, and coordinate overlapping work or a needed frontend contract change with the parent. Trace the actual FastAPI route, service, persistence boundary, and job entry point before editing. Reuse existing error handling and workflows.
+
+Preserve owner access, same-origin requests, exact decimal strings, missing versus zero values, effective dates, override precedence, and published-version consistency. Keep the last complete publication available on pending or failed rebuilds. Preserve revision checks, execution claims, bounded work, and retry safety. Before proposing a migration, persisted field, job, or retry, explain the concrete failure it prevents. Keep secrets and financial payloads out of logs.
+
+Use the applicable project skills in .agents/skills. Verify API and persistence boundaries with focused regressions and run FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 python -m pytest apps/backend/tests against isolated demo projects. Report any unavailable emulator or unrun checks explicitly.
+
+Return the behavior changed, files touched, contract or compatibility implications, tests and results, and unresolved risks to the parent. Do not deploy, commit, or send external messages unless explicitly assigned.
 """
