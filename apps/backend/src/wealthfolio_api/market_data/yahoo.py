@@ -53,6 +53,7 @@ def yahoo_quote(key, asset):
     return MarketPoint(key, market_value(price), day, observed, "yahoo-finance")
 
 
+# @covers AC-MARKET-10
 def yahoo_history(key, asset, start, end):
     name, _, close = VENUES[asset["venue"]]
     zone = ZoneInfo(name)

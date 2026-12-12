@@ -184,7 +184,7 @@ def test_twelve_data_batch_isolates_an_unavailable_symbol(monkeypatch):
     assert failed == 1
 
 
-def test_yahoo_history_restores_pre_split_close_and_checks_venue(monkeypatch):
+def test_AC_MARKET_10_yahoo_history_restores_pre_split_close_and_checks_venue(monkeypatch):
     from decimal import Decimal
 
     from wealthfolio_api.market_data.yahoo import yahoo_history

@@ -51,6 +51,7 @@ def error(status: int, code: str, message: str, fields: dict[str, str] | None = 
     return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+# @covers AC-OWNER-10
 class PrivateWorkspace:
     def __init__(self, app: ASGIApp, config: AccessConfig):
         self.app = app

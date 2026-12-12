@@ -8,6 +8,7 @@ target_name: ""
 
 # Where the check writes the trace-manifest (SpecAssay native matrix; format: trace-manifest)
 manifest_path: "trace-manifest.json"
+test_results: ".pytest_cache/specassay-junit.xml"
 
 # Spec Kit feature artifacts (globs relative to project root)
 specs: "specs/012-quality-traceability/spec.md"

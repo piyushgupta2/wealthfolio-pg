@@ -13,8 +13,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run named traceability acceptance tests
+        run: |
+          python -m pip install -e './apps/backend[dev]'
+          python -m pytest apps/backend/tests/test_quality_traceability.py apps/backend/tests/test_owner_access.py \
+            apps/backend/tests/test_market.py -k 'AC_QUAL_10 or AC_OWNER_10 or AC_MARKET_10' \
+            --junitxml=.pytest_cache/specassay-junit.xml
       - name: Check pilot traceability
-        run: bash .specify/extensions/specassay-check/scripts/check-traceability.sh
+        run: |
+          bash .specify/extensions/specassay-check/scripts/check-traceability.sh
+          python -c 'import json; from pathlib import Path; assert json.loads(Path("trace-manifest.json").read_text())["gate"]["executionVerified"]'
       - name: Save traceability manifests
         if: always()
         uses: actions/upload-artifact@v4
