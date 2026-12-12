@@ -65,3 +65,8 @@ desired cadence. Unavailable rates retain their last stored value.
 [Twelve Data FX endpoint](https://twelvedata.com/docs/currencies/exchange-rate)
 [MFAPI documentation](https://www.mfapi.in/docs/) ·
 [Cloud Scheduler and Cloud Run Jobs](https://docs.cloud.google.com/run/docs/execute/jobs-on-schedule)
+
+On 12 December 2026, read-only probes from the local application adapters
+parsed Yahoo NSE data for RELIANCE and Frankfurter INR/USD for 11 December,
+and MFAPI data for the documented scheme 125497 for 10 December. Provider
+entitlements, scheduler execution, and IAM remain live checks.

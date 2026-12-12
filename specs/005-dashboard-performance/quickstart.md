@@ -22,3 +22,17 @@ FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
 pnpm build
 pnpm type-check
 ```
+
+## Local cutover preflight
+
+On 12 December 2026, a fresh loopback Firestore project replayed 48 activities
+across eight USD and INR accounts, 40 holdings, two standalone balances, and
+24 months of price and FX history. Holdings, the published statement, Dashboard
+Overview, and the performance endpoint reconciled to INR 383,400 net worth.
+The statement showed INR 172,000 cash, INR 206,400 investments, INR 6,000
+standalone assets, and INR 1,000 liabilities.
+
+On the local macOS runner, the rebuild took 1.79 seconds with 73.1 MiB peak
+worker RSS. The in-process FastAPI test client measured 7.8 ms for the first
+overview request and a 3.3 ms median for the next five. The real portfolio and
+chosen deployment host remain separate cutover checks.

@@ -1,0 +1,56 @@
+name: Platform checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install dependencies
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          pnpm install --frozen-lockfile
+          python -m pip install -e './apps/backend[dev,mcp]'
+      - name: Check frontend and API contract
+        run: |
+          pnpm check
+          pnpm lint
+          pnpm --filter frontend i18n:check
+          pnpm --filter frontend api:check
+          pnpm build
+      - name: Install Chromium, Firefox, and WebKit
+        run: pnpm exec playwright install --with-deps --only-shell chromium firefox webkit
+      - name: Check the backend and browser with Firestore and MCP
+        run: |
+          config="$RUNNER_TEMP/wealthfolio-firebase.json"
+          cat > "$config" <<'CONFIG'
+          {
+            "emulators": {
+              "firestore": { "host": "127.0.0.1", "port": 8080 },
+              "ui": { "enabled": false },
+              "singleProjectMode": false
+            }
+          }
+          CONFIG
+          python -c 'from mcp import Client, StdioServerParameters'
+          npx --yes firebase-tools@15.39.0 emulators:exec --only firestore \
+            --project demo-wealthfolio-ci --config "$config" \
+            'python -m pytest apps/backend/tests && pnpm test:browser chromium && pnpm test:browser firefox && pnpm test:browser webkit'

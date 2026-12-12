@@ -57,8 +57,18 @@ disables them. To select the existing Twelve Data provider, set
 
 ```sh
 pnpm check
+pnpm lint
+pnpm --filter frontend i18n:check
+pnpm --filter frontend api:check
+pnpm build
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 python -m pytest apps/backend/tests
+pnpm exec playwright install --only-shell chromium firefox webkit
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 pnpm test:browser
 ```
+
+The [Platform checks workflow](.github/workflows/platform-checks.yml) runs these checks with a loopback emulator and demo projects. Install the backend's `dev,mcp` extras to include the real MCP stdio test locally. The API contract check uses the active Python environment and exports the schema without making backend requests.
+
+The browser smoke suite requires the built frontend and the active backend Python environment. It defaults to Chromium. Run `pnpm test:browser firefox` or `pnpm test:browser webkit` to check the other engines. Each run starts FastAPI on its own loopback port from 8012 to 8014 and creates synthetic data in a dedicated emulator project.
 
 The [backend architecture](apps/backend/ARCHITECTURE.md) describes Firestore documents, quota estimates, private access, and the scheduled market and portfolio jobs. The [design reference](apps/frontend/public/screenshot.webp) is kept with the frontend.
 
