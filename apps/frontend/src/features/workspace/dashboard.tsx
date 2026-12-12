@@ -166,7 +166,7 @@ function ViewEditor({
   );
 }
 
-function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: PortfolioScope }) {
+function Analyses({ snapshot, scope, scopeLabel }: { snapshot: PortfolioSnapshot; scope: PortfolioScope; scopeLabel: string }) {
   const client = useQueryClient();
   const [period, setPeriod] = useState<TimePeriod>("3M");
   const [chart, setChart] = useState<PortfolioChart | "allocation">("twr");
@@ -188,7 +188,13 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
     queryFn: () => dashboardApi.performance(version, scope, start, end),
     enabled: chart !== "allocation" && Boolean(start && end),
   });
-  const error = overview.error || performance.error;
+  const inception = useQuery({
+    queryKey: ["dashboard", version, "xirr", scope.ids, snapshot.start, end],
+    queryFn: () => dashboardApi.performance(version, { ids: scope.ids, benchmark: null }, snapshot.start!, end, true),
+    enabled: chart === "twr" && Boolean(snapshot.start && end) &&
+      (parseLocalDate(end).getTime() - parseLocalDate(snapshot.start!).getTime()) / 86_400_000 < 3666,
+  });
+  const error = overview.error || performance.error || inception.error;
   useEffect(() => {
     if (
       error instanceof WorkspaceError &&
@@ -209,7 +215,7 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
         ? "Hidden"
         : amounts.formatAmount(value, currency);
   const displayPercent = (value?: string | null) =>
-    value == null ? "Unavailable" : numbers.formatPercent(Number(value), { digits: 2 });
+    value == null ? "Unavailable" : isBalanceHidden ? "Hidden" : numbers.formatPercent(Number(value), { digits: 2 });
   const notes = [
     ...new Set([...(stats?.notes ?? []), ...(chart === "netWorth" ? (current?.notes ?? []) : [])]),
   ];
@@ -246,6 +252,9 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
       </div>
       {chart === "allocation" ? (
         <>
+          <p className="text-muted-foreground text-sm">
+            {scopeLabel} · Published {snapshot.asOf ? dates.formatCalendarDate(snapshot.asOf) : "date unavailable"}
+          </p>
           <RequestError error={overview.error} />
           {overview.isPending && <p role="status">Loading published allocation…</p>}
           {current && (
@@ -273,11 +282,12 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
                   day: "numeric",
                   year: "numeric",
                 })}
+                {" · "}{scopeLabel} · Published {snapshot.asOf ? dates.formatCalendarDate(snapshot.asOf) : "date unavailable"}
                 {stats.start > start && " · Published history starts after the requested date"}
               </p>
             )}
           </div>
-          <RequestError error={performance.error || (chart === "netWorth" && overview.error)} />
+          <RequestError error={performance.error || inception.error || (chart === "netWorth" && overview.error)} />
           {performance.isPending && <p role="status">Loading portfolio history…</p>}
           {stats && (
             <>
@@ -288,9 +298,9 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
               >
                 {chart === "twr" && (
                   <>
-                    <Stat label="Time-weighted return" value={displayPercent(stats.twr)} />
-                    <Stat label="Money-weighted return" value={displayPercent(stats.mwr)} />
-                    <Stat label="Gain after external flows" value={displayMoney(stats.gain)} />
+                    <Stat label="Investment gain · excluding external flows" value={displayMoney(stats.gain)} />
+                    <Stat label="Time-weighted return · selected period" value={displayPercent(stats.twr)} />
+                    <Stat label="XIRR · since inception" value={displayPercent(inception.data?.xirr)} />
                     {scope.benchmark && (
                       <Stat
                         label="Benchmark price return"
@@ -336,13 +346,13 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
                   </>
                 )}
               </dl>
-              {isBalanceHidden && chart !== "twr" ? (
+              {isBalanceHidden ? (
                 <p className="text-muted-foreground text-sm">
                   Chart hidden while privacy mode is on.
                 </p>
               ) : (
                 <Suspense fallback={<p role="status">Loading chart…</p>}>
-                  <ValueChart data={stats} type={chart} periodId="insights-effective-period" />
+                  <ValueChart data={stats} type={chart === "twr" ? "gain" : chart} periodId="insights-effective-period" />
                 </Suspense>
               )}
               {chart === "twr" && (
@@ -360,7 +370,13 @@ function Analyses({ snapshot, scope }: { snapshot: PortfolioSnapshot; scope: Por
           {notes.length > 0 && (
             <ul className="text-muted-foreground text-xs">
               {notes.map((note) => (
-                <li key={note}>{titleCase(note)}</li>
+                <li key={note}>
+                  {note === "carried_price"
+                    ? "Some prices were carried forward from an earlier date."
+                    : note === "carried_fx"
+                      ? "Some exchange rates were carried forward from an earlier date."
+                      : titleCase(note)}
+                </li>
               ))}
             </ul>
           )}
@@ -458,7 +474,7 @@ export function Dashboard() {
               }}
             />
           )}
-          <Analyses snapshot={data} scope={scope} />
+          <Analyses snapshot={data} scope={scope} scopeLabel={current?.name ?? "Whole portfolio"} />
         </>
       ) : (
         data && <p>Publish a portfolio version to see net worth, returns, and allocation.</p>

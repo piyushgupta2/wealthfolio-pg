@@ -22,15 +22,16 @@ import {
 const chartNumber = (value: string | null) =>
   value === null || !Number.isFinite(Number(value)) ? null : Number(value);
 
-const chartTitles: Record<PortfolioChart, string> = {
+const chartTitles: Record<PortfolioChart | "gain", string> = {
   income: "Monthly investment income",
   twr: "Time-weighted return over time",
   netWorth: "Net worth over time",
+  gain: "Cumulative investment gain",
 };
 
 interface ValueChartProps {
   data: Performance;
-  type: PortfolioChart;
+  type: PortfolioChart | "gain";
   periodId: string;
 }
 
@@ -57,7 +58,7 @@ export function ValueChart({ data, type, periodId }: ValueChartProps) {
       .filter((row) => row.day >= data.start && row.day <= data.end)
       .map((row) => ({
         day: row.day,
-        value: chartNumber(type === "twr" ? row.twr : row.netWorth),
+        value: chartNumber(type === "twr" ? row.twr : type === "gain" ? row.gain : row.netWorth),
       }));
   const title = chartTitles[type];
   const formatValue = (value: number, compact = false) =>
@@ -155,7 +156,7 @@ export function ValueChart({ data, type, periodId }: ValueChartProps) {
             ) : (
               <Area
                 dataKey="value"
-                name="Net worth"
+                name={type === "gain" ? "Investment gain" : "Net worth"}
                 stroke="var(--investments)"
                 fill="var(--investments)"
                 fillOpacity={0.16}
