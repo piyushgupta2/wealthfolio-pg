@@ -19,6 +19,7 @@ export function Markets() {
   const [quote, setQuote] = useState("");
   const [day, setDay] = useState(() => params.get("day") ?? utcDate(new Date()));
   const [start, setStart] = useState(() => utcDate(new Date(Date.now() - 30 * 86_400_000)));
+  const [end, setEnd] = useState(() => utcDate(new Date()));
   const [value, setValue] = useState("");
   const [window, setWindow] = useState<{ key: string; start: string; end: string }>();
   const key =
@@ -77,6 +78,7 @@ export function Markets() {
           Refresh market data
         </Button>
       </header>
+      <p className="text-muted-foreground text-sm">Refreshing stores new observations. Rebuild the portfolio to publish valuations using them; existing stored values remain available during refresh.</p>
       <p role="status" className="text-muted-foreground text-sm">
         {status.data?.state === "idle"
           ? "No refresh has run yet."
@@ -92,6 +94,7 @@ export function Markets() {
           ))}
         </ul>
       )}
+      {status.data && !busy && (status.data.failed > 0 || status.data.state === "failed") && <p role="alert" className="text-destructive text-sm">Some sources could not refresh. Review the source counts and try refreshing again.</p>}
       {status.data && !busy && status.data.state !== "idle" && (
         <Button
           variant="outline"
@@ -170,14 +173,11 @@ export function Markets() {
             </>
           )}
         </div>
-        {key && (
-          <p>
-            {point
-              ? `${point.value} · ${point.day} · ${point.source}`
-              : "No stored value for this series."}
-          </p>
-        )}
-        <div className="grid gap-4 sm:grid-cols-3">
+        {key && <div className="grid gap-1"><h2 className="font-semibold">Latest stored observation</h2><p>{point ? `${point.value} · Effective ${point.day} · ${point.source === "manual" ? "Manual override" : point.source}` : "No stored value for this series."}</p>{point?.observedAt && <p className="text-muted-foreground text-sm">Observed {new Date(point.observedAt).toLocaleString(undefined, { timeZone: "UTC", timeZoneName: "short" })}</p>}</div>}
+      </section>
+      <section className="workspace-panel grid gap-4" aria-label="Market history controls">
+        <div><h2 className="font-semibold">Observation history</h2><p className="text-muted-foreground text-sm">Choose a window of up to 366 days. Manual overrides take precedence for the same date.</p></div>
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field id="market-start" label="History from">
             <Input
               id="market-start"
@@ -186,13 +186,24 @@ export function Markets() {
               onChange={(event) => setStart(event.target.value)}
             />
           </Field>
-          <Field id="market-day" label="Observation date">
+          <Field id="market-end" label="History to">
             <Input
-              id="market-day"
+              id="market-end"
               type="date"
-              value={day}
-              onChange={(event) => setDay(event.target.value)}
+              value={end}
+              onChange={(event) => setEnd(event.target.value)}
             />
+          </Field>
+        </div>
+        <Button variant="outline" className="w-fit" disabled={!key || !start || !end} onClick={() => setWindow({ key, start, end })}>Load history</Button>
+        {window?.key === key && history.isPending && <p role="status">Loading observations…</p>}
+        {window?.key === key && history.isSuccess && (history.data.length ? <ul className="divide-border divide-y">{history.data.slice().reverse().map((item) => <li className="flex flex-wrap justify-between gap-2 py-2" key={item.day}><span>{item.day}</span><span>{item.value}</span><span className="text-muted-foreground">{item.source === "manual" ? "Manual override" : item.source}</span></li>)}</ul> : <p>No observations in this window.</p>)}
+      </section>
+      <section className="workspace-panel grid gap-4" aria-label="Manual override">
+        <div><h2 className="font-semibold">Manual override</h2><p className="text-muted-foreground text-sm">Save a value for the selected series and date, or remove an existing override to reveal the provider value.</p></div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field id="market-day" label="Override date">
+            <Input id="market-day" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
           </Field>
           <Field id="market-value" label="Manual value">
             <Input
@@ -204,13 +215,6 @@ export function Markets() {
           </Field>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={!key || !start || !day}
-            onClick={() => setWindow({ key, start, end: day })}
-          >
-            Load history
-          </Button>
           <Button
             disabled={!key || !day || !value || edit.isPending}
             onClick={() => edit.mutate(false)}
@@ -225,28 +229,8 @@ export function Markets() {
             Remove override
           </Button>
         </div>
-        {edit.isSuccess && <p role="status">Price override updated.</p>}
+        {edit.isSuccess && <p role="status">Override updated. Rebuild the portfolio to publish the change.</p>}
       </section>
-      {window?.key === key && history.isSuccess && (
-        <section className="workspace-panel" aria-label="Market history">
-          {history.data.length ? (
-            <ul className="divide-border divide-y">
-              {history.data
-                .slice()
-                .reverse()
-                .map((item) => (
-                  <li className="flex flex-wrap justify-between gap-2 py-2" key={item.day}>
-                    <span>{item.day}</span>
-                    <span>{item.value}</span>
-                    <span className="text-muted-foreground">{item.source}</span>
-                  </li>
-                ))}
-            </ul>
-          ) : (
-            <p>No observations in this window.</p>
-          )}
-        </section>
-      )}
     </div>
   );
 }
