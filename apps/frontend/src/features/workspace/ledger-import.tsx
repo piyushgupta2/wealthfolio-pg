@@ -1,6 +1,6 @@
 import { useBalancePrivacy } from "@/hooks/use-balance-privacy";
 import { PrivacyToggle } from "@/components/privacy-toggle";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { activityEconomics, ledgerApi } from "@/api/ledger";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@wealthfolio/ui/components/ui/button";
@@ -35,6 +35,8 @@ function LedgerImportContent() {
       return current;
     });
   const [content, setContent] = useState("");
+  const [filename, setFilename] = useState("");
+  const [issuesOnly, setIssuesOnly] = useState(false);
   const [fileError, setFileError] = useState("");
   const fileVersion = useRef(0);
   const account = selected ? choices.find((item) => item.id === selected) : choices[0];
@@ -45,7 +47,11 @@ function LedgerImportContent() {
   const save = useMutation({
     mutationFn: ({ accountId, csv, digest }: { accountId: string; csv: string; digest: string }) =>
       ledgerApi.confirm(accountId, csv, digest),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["ledger"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["ledger"] });
+      void client.invalidateQueries({ queryKey: ["portfolio", "snapshot"] });
+      void client.invalidateQueries({ queryKey: ["portfolio", "status"] });
+    },
   });
   const pending = preview.isPending || save.isPending;
   const clear = () => {
@@ -56,6 +62,7 @@ function LedgerImportContent() {
     const version = ++fileVersion.current;
     clear();
     setContent("");
+    setFilename("");
     setFileError("");
     if (!file) return;
     if (file.size > 64 * 1024) {
@@ -66,19 +73,25 @@ function LedgerImportContent() {
       const bytes = await file.arrayBuffer();
       if (version === fileVersion.current) {
         setContent(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes));
+        setFilename(file.name);
       }
     } catch {
       if (version === fileVersion.current) setFileError("Choose a readable UTF-8 CSV file.");
     }
   }
-  const canConfirm = account && preview.data?.rows.every((row) => !row.error);
+  const blocked = preview.data?.rows.filter((row) => row.error) ?? [];
+  const eligible = (preview.data?.rows.length ?? 0) - blocked.length;
+  const groupedIssues = new Map<string, number[]>();
+  for (const row of blocked) groupedIssues.set(row.error!, [...(groupedIssues.get(row.error!) ?? []), row.row]);
+  const canConfirm = Boolean(account && preview.data?.rows.length && blocked.length === 0);
   return (
     <div className="grid gap-5">
-      <h1 className="workspace-title">Import activities</h1>
+      <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="workspace-title">Import activities</h1><PrivacyToggle /></header>
+      <p className="text-muted-foreground text-sm" aria-label="Import stages">1. Upload · 2. Review and confirm</p>
       <section className="workspace-panel grid gap-4" aria-label="CSV upload">
         <p className="text-muted-foreground text-sm">
-          Use the built-in activity CSV format. Import up to 50 rows at a time. Include source IDs
-          when importing overlapping files.
+          Upload a UTF-8 CSV up to 64 KiB and 50 rows. Include a source system and source record ID
+          for each entry when importing overlapping files; together they prevent duplicate entries.
         </p>
         <a
           className="justify-self-start text-sm underline"
@@ -99,7 +112,7 @@ function LedgerImportContent() {
                 clear();
               }}
             >
-              {!choices.length && <option value="">No active accounts available</option>}
+              {!account && <option value="">{selected ? "Selected account unavailable or not yet loaded" : "No active accounts available"}</option>}
               {choices.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
@@ -138,9 +151,13 @@ function LedgerImportContent() {
       </section>
       {preview.data && (
         <section className="workspace-panel grid gap-4" aria-label="Import preview">
-          <h2 className="text-lg font-semibold">Preview</h2>
+          <div><h2 className="text-lg font-semibold">Review</h2>
+            <p className="text-muted-foreground text-sm">{account?.name} · {filename} · {eligible} eligible · {blocked.length} blocked</p>
+          </div>
+          {blocked.length > 0 && <div role="alert" className="grid gap-2 text-sm"><p>Correct the CSV and upload it again before confirming.</p><ul className="list-inside list-disc">{[...groupedIssues].map(([error, lines]) => <li key={error}>Rows {lines.join(", ")}: {error}</li>)}</ul></div>}
+          <div role="group" aria-label="Preview rows" className="flex gap-2"><Button variant={!issuesOnly ? "secondary" : "ghost"} size="sm" aria-pressed={!issuesOnly} onClick={() => setIssuesOnly(false)}>All rows</Button><Button variant={issuesOnly ? "secondary" : "ghost"} size="sm" aria-pressed={issuesOnly} onClick={() => setIssuesOnly(true)}>Issues only</Button></div>
           <ul className="divide-border divide-y">
-            {preview.data.rows.map(({ row, error, activity }) => (
+            {preview.data.rows.filter((row) => !issuesOnly || row.error).map(({ row, error, activity }) => (
               <li key={row} className="py-2 text-sm">
                 <span className="font-medium">Row {row}</span>{" "}
                 {error ? (
@@ -168,9 +185,7 @@ function LedgerImportContent() {
             {save.isError ? "Retry import" : "Confirm import"}
           </Button>
           {save.data && (
-            <p role="status">
-              {save.data.committed} committed, {save.data.skipped} already handled.
-            </p>
+            <div role="status" className="grid gap-2 text-sm"><p>{save.data.committed} committed, {save.data.skipped} already handled. Portfolio valuations update after a rebuild.</p><Link className="w-fit underline" to={`/activities?account=${encodeURIComponent(account!.id)}`}>View account activities</Link></div>
           )}
         </section>
       )}

@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -39,6 +40,24 @@ def account(http, name):
     })
     assert response.status_code == 201, response.text
     return id
+
+
+def test_bundled_import_example_and_retry(ledger_app):
+    http, _, _ = ledger_app
+    dest = account(http, "Example account")
+    assert http.put(BASE + "/settings", headers=HEADERS,
+                    json={"baseCurrency": "INR", "timezone": "Asia/Kolkata"}).status_code == 200
+    content = (Path(__file__).resolve().parents[3] / "apps/frontend/src/assets/sample-import.csv").read_text()
+    body = {"accountId": dest, "content": content}
+    preview = http.post(BASE + "/activities/import/preview", headers=HEADERS, json=body)
+    assert preview.status_code == 200, preview.text
+    data = preview.json()
+    assert len(data["rows"]) == 2 and all(row["error"] is None for row in data["rows"])
+    payload = body | {"digest": data["digest"]}
+    result = http.post(BASE + "/activities/import", headers=HEADERS, json=payload)
+    assert result.status_code == 200 and result.json()["committed"] == 2
+    retry = http.post(BASE + "/activities/import", headers=HEADERS, json=payload)
+    assert retry.status_code == 200 and retry.json()["skipped"] == 2
 
 
 def test_ledger_crud_csv_replay_and_cursor(ledger_app):
