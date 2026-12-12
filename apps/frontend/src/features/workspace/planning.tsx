@@ -12,7 +12,7 @@ import { workspaceApi, type Account } from "@/api/workspace";
 import { Button } from "@wealthfolio/ui/components/ui/button";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Field, RequestError } from "./form-fields";
 import { formText } from "./form-text";
 import { useLedgerAccounts } from "./ledger-accounts";
@@ -21,6 +21,13 @@ import { usePortfolioSnapshot } from "./portfolio-snapshot";
 function amount(value: string | null | undefined, currency: string) {
   if (value == null) return "Unavailable";
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(Number(value))} ${currency}`;
+}
+
+function workspacePeriod(timezone: string | null | undefined) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: timezone || "UTC", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  return { year, month: `${year}-${month}` };
 }
 
 export function Planning() {
@@ -49,7 +56,7 @@ function PlanningContent() {
   const section = requested === "allocation" || requested === "spending" ? requested : "goals";
   return (
     <div className="grid gap-5">
-      <h1 className="workspace-title">Planning</h1>
+      <header className="flex flex-wrap items-center justify-between gap-3"><h1 className="workspace-title">Planning</h1><PrivacyToggle /></header>
       <nav className="flex flex-wrap gap-2" aria-label="Planning">
         {[
           ["allocation", "Allocation"],
@@ -88,6 +95,7 @@ function PlanningContent() {
           goal={settings.data.goal}
           accounts={accounts}
           currency={currency.data.baseCurrency}
+          timezone={currency.data.timezone}
         />
       )}
       {settings.data && currency.data?.baseCurrency && section === "spending" && (
@@ -95,6 +103,7 @@ function PlanningContent() {
           budget={settings.data.spending}
           accounts={accounts}
           currency={currency.data.baseCurrency}
+          timezone={currency.data.timezone}
         />
       )}
     </div>
@@ -182,7 +191,8 @@ function Allocation({ weights }: { weights: Weights }) {
       <RequestError error={save.error || worksheet.error || snapshot.error} />
       <section className="workspace-panel grid gap-3">
         <h2 className="text-lg font-semibold">Rebalance worksheet</h2>
-        {!version && <p>Publish a portfolio on the dashboard to calculate adjustments.</p>}
+        {snapshot.data?.asOf && <p className="text-muted-foreground text-sm">Valued as of {snapshot.data.asOf}{snapshot.data.pending ? " · Portfolio changes pending publication" : ""}. Percentages are rounded to two decimal places; adjustments are estimates, not orders.</p>}
+        {!version && <p>Publish a portfolio on the <Link className="underline" to="/dashboard">Overview</Link> to calculate adjustments.</p>}
         {worksheet.data && worksheet.data.rows.length === 0 && (
           <p>
             Adjustments require targets and complete published balances with no negative asset
@@ -204,6 +214,9 @@ function Allocation({ weights }: { weights: Weights }) {
                     Target
                   </th>
                   <th scope="col" className="text-end">
+                    Difference
+                  </th>
+                  <th scope="col" className="text-end">
                     Adjustment
                   </th>
                 </tr>
@@ -216,6 +229,7 @@ function Allocation({ weights }: { weights: Weights }) {
                     </th>
                     <td className="text-end">{Number(row.weight).toFixed(2)}%</td>
                     <td className="text-end">{Number(row.targetWeight).toFixed(2)}%</td>
+                    <td className="text-end">{(Number(row.weight) - Number(row.targetWeight)).toFixed(2)} pp</td>
                     <td className="text-end">{amount(row.adjustment, worksheet.data.currency)}</td>
                   </tr>
                 ))}
@@ -232,13 +246,15 @@ function Goals({
   goal,
   accounts,
   currency,
+  timezone,
 }: {
   goal: Goal | null;
   accounts: Account[];
   currency: string;
+  timezone: string | null;
 }) {
   const client = useQueryClient();
-  const [year, setYear] = useState(() => String(new Date().getFullYear()));
+  const [year, setYear] = useState(() => workspacePeriod(timezone).year);
   const [selected, setSelected] = useState(goal?.accountId ?? "");
   const [errors, setErrors] = useState<{ target?: string; limit?: string; account?: string }>({});
   const account = accounts.find((row) => row.id === selected);
@@ -372,10 +388,12 @@ function Goals({
       {goal && (
         <section className="workspace-panel grid gap-3">
           <h2 className="text-lg font-semibold">{goal.name}</h2>
+          <p className="text-muted-foreground text-sm">Account: {accounts.find((item) => item.id === goal.accountId)?.name ?? "Unavailable account"} · Goal currency: {goal.currency}{goal.annualLimit ? ` · Annual limit: ${amount(goal.annualLimit, goal.limitCurrency)} per calendar year` : ""}</p>
           <p>
             Published progress {amount(report.data?.value, goal.currency)} of{" "}
             {amount(goal.target, goal.currency)}
           </p>
+          {report.data?.asOf && <p className="text-muted-foreground text-sm">Valued as of {report.data.asOf}{snapshot.data?.pending ? " · Portfolio changes pending publication" : ""}</p>}
           <Field id="contribution-year" label="Contribution year">
             <input
               id="contribution-year"
@@ -404,17 +422,20 @@ function Spending({
   budget,
   accounts,
   currency,
+  timezone,
 }: {
   budget: Budget | null;
   accounts: Account[];
   currency: string;
+  timezone: string | null;
 }) {
   const client = useQueryClient();
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => workspacePeriod(timezone).month);
   const eligible = accounts.filter(
     (row) => row.accountType === "CASH" || row.accountType === "CREDIT_CARD",
   );
   const [selected, setSelected] = useState(budget?.accounts ?? []);
+  const [budgetError, setBudgetError] = useState("");
   const currentMonth = /^(19\d\d|20\d\d)-(0[1-9]|1[0-2])$/.test(month);
   const report = useQuery({
     queryKey: ["planning", "spending", month],
@@ -432,9 +453,15 @@ function Spending({
         className="workspace-panel grid gap-4"
         onSubmit={(event) => {
           event.preventDefault();
+          const value = formText(new FormData(event.currentTarget), "budget").trim();
+          if (value && (!/^\d+(\.\d+)?$/.test(value) || Number(value) <= 0)) {
+            setBudgetError("Enter a positive budget or leave it blank.");
+            return;
+          }
+          setBudgetError("");
           save.mutate({
             accounts: selected.filter((id) => eligible.some((account) => account.id === id)),
-            budget: formText(new FormData(event.currentTarget), "budget") || null,
+            budget: value || null,
             currency,
           });
         }}
@@ -456,14 +483,15 @@ function Spending({
               {row.name}
             </label>
           ))}
-          {eligible.length === 0 && <p>Add a cash or credit-card account first.</p>}
+          {eligible.length === 0 && <p><Link className="underline" to="/settings/accounts">Add a cash or credit-card account</Link> first.</p>}
         </fieldset>
-        <Field id="spending-budget" label={`Monthly budget (${currency})`}>
+        <Field id="spending-budget" label={`Monthly budget (${currency})`} error={budgetError}>
           <input
             id="spending-budget"
             name="budget"
             className="workspace-field"
             inputMode="decimal"
+            onChange={() => setBudgetError("")}
             defaultValue={budget?.currency === currency ? (budget.budget ?? undefined) : undefined}
           />
         </Field>
@@ -475,6 +503,7 @@ function Spending({
       <RequestError error={save.error || report.error} />
       <section className="workspace-panel grid gap-3">
         <h2 className="text-lg font-semibold">Spending report</h2>
+        <p className="text-muted-foreground text-sm">Month: {month} · Timezone: {timezone ?? "Unavailable"} · Currency: {currency}</p>
         <p>
           In Activities, select Include in spending for purchases or fees to count in this report.
         </p>
@@ -490,11 +519,11 @@ function Spending({
         {report.data && (
           <>
             <p>
-              Recorded spending {amount(report.data.knownSpending, currency)} across{" "}
+              {report.data.missing ? "Known spending" : "Recorded spending"} {amount(report.data.knownSpending, currency)} across{" "}
               {report.data.entries} entries
             </p>
             {report.data.budget && (
-              <p>Budget remaining {amount(report.data.remaining, currency)}</p>
+              <p>Budget {amount(report.data.budget, currency)} · Remaining {amount(report.data.remaining, currency)}</p>
             )}
             {report.data.missing > 0 && (
               <p>{report.data.missing} entries are missing amounts or historical FX rates.</p>
