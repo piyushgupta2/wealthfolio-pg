@@ -43,6 +43,9 @@ function SettingsForm({ current }: { current: WorkspaceSettings }) {
       queryClient.setQueryData(["python-workspace", "settings"], settings);
       reset({ baseCurrency: settings.baseCurrency ?? "", timezone: settings.timezone ?? "" });
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
+      void queryClient.invalidateQueries({ queryKey: ["portfolio"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["planning"] });
       setSaved(true);
     } catch (error) {
       if (error instanceof WorkspaceError) {
@@ -56,6 +59,8 @@ function SettingsForm({ current }: { current: WorkspaceSettings }) {
   });
   return (
     <form onSubmit={save} className="grid gap-5" noValidate>
+      <p className="text-muted-foreground text-sm">Base currency controls portfolio calculations. The INR/USD switch on Overview changes display only. Changing base currency or timezone affects calculations and requires a portfolio rebuild.</p>
+      <p className="text-muted-foreground text-sm">Current: {current.baseCurrency ?? "Not set"} · {current.timezone ?? "Not set"}</p>
       <fieldset disabled={isSubmitting} className="grid gap-4 sm:grid-cols-2">
         <Field id="workspace-currency" label="Base currency" error={errors.baseCurrency?.message}>
           <CurrencySelect

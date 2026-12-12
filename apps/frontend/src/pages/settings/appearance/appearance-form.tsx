@@ -104,6 +104,7 @@ export function AppearanceForm() {
             </CardAction>
           </CardHeader>
           <CardContent className="space-y-3">
+            <p className="text-muted-foreground text-sm" role="status">Changes apply immediately and are saved on this device. System follows your device appearance.</p>
             <ThemePicker value={settings?.themeId} font={settings?.font} onChange={selectTheme} />
             <ThemeModeNote
               theme={activeTheme}

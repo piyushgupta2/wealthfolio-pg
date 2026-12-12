@@ -29,12 +29,7 @@ import {
 } from "@wealthfolio/ui/components/ui/select";
 import { Separator } from "@wealthfolio/ui/components/ui/separator";
 import { cn } from "@wealthfolio/ui/lib/utils";
-import { TimezoneInput } from "./timezone-input";
-import {
-  detectBrowserTimezone,
-  getSupportedTimezones,
-  resolveInitialTimezone,
-} from "./timezone-settings";
+import { resolveInitialTimezone } from "./timezone-settings";
 
 const FORMATTING_REGION_OPTIONS = [
   ["system", "system"],
@@ -279,19 +274,8 @@ export function LanguageRegionSettings() {
   const timezone = resolveInitialTimezone(settings?.timezone);
   const formattingRegion = settings?.formattingRegion || "system";
 
-  const browserTimezone = useMemo(() => detectBrowserTimezone(), []);
-  const timezones = useMemo(() => {
-    const supported = getSupportedTimezones();
-    // Put the detected browser timezone first for easy access.
-    return [browserTimezone, ...supported.filter((tz) => tz !== browserTimezone)];
-  }, [browserTimezone]);
-
   const handleLanguageChange = async (nextLanguage: string) => {
     await updateSettings({ language: nextLanguage });
-  };
-
-  const handleTimezoneChange = async (nextTimezone: string) => {
-    await updateSettings({ timezone: nextTimezone });
   };
 
   const preview = useMemo(() => {
@@ -300,7 +284,7 @@ export function LanguageRegionSettings() {
     return [
       formatter.formatDate(sample, { dateStyle: "short" }),
       formatter.formatDecimal(1234.56, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-      formatter.formatAmount(1234.56, "CAD"),
+      formatter.formatAmount(1234567.89, "INR"),
       formatter.formatTime(sample, { timeStyle: "short" }),
     ].join(" · ");
   }, [formattingRegion, timezone]);
@@ -368,17 +352,6 @@ export function LanguageRegionSettings() {
 
         <CurrencyFormatSettings />
 
-        <Separator />
-
-        <section className="space-y-3">
-          <div>
-            <h3 className="text-sm font-medium">{t("settings:timezone_title")}</h3>
-            <p className="text-muted-foreground text-sm">{t("settings:timezone_description")}</p>
-          </div>
-          <div className="w-full max-w-90">
-            <TimezoneInput value={timezone} onChange={handleTimezoneChange} timezones={timezones} />
-          </div>
-        </section>
       </CardContent>
     </Card>
   );
